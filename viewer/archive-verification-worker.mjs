@@ -11,13 +11,32 @@ self.addEventListener('message',event=>{
       .catch(error=>self.postMessage({error:error.message}));
     return;
   }
-  if(message?.type==='response'){
-    pending.get(message.request)?.(message.value);pending.delete(message.request);return;
+  const type=message?.type;
+  if(type==='response'||type==='file'||type==='chunk'){
+    const token=message.request;
+    if(!Number.isSafeInteger(token)||token<1)return;
+    const reply=pending.get(token);
+    if(!reply||reply.id!==message.id||reply.type!==type)return;
+    pending.delete(token);
+
+    const value=type==='file'?message.file:type==='chunk'?message.bytes:message.value;
+    if((type==='file'&&value!==null&&(!Number.isSafeInteger(value?.size)||value.size<0))
+      ||(type==='chunk'&&!(value instanceof Uint8Array))
+      ||(type==='response'&&!Object.hasOwn(message,'value'))){
+      reply.reject(new Error('Invalid archive verification worker response.'));
+      return;
+    }
+    reply.resolve(value);
+    return;
   }
-  if(message?.type==='file'||message?.type==='chunk'){pending.get(message.request)?.(message.type==='file'?message.file:message.bytes);pending.delete(message.request);return;}
   if(message?.type!=='verify'&&message?.type!=='recheck-trust')return;
   const id=message.id;
-  const ask=(type,extra)=>new Promise(resolve=>{const token=++request;pending.set(token,resolve);self.postMessage({type,id,request:token,...extra});});
+  const ask=(type,extra)=>new Promise((resolve,reject)=>{
+    const token=++request;
+    const replyType=type==='need'?'file':type==='chunk'?'chunk':'response';
+    pending.set(token,{id,type:replyType,resolve,reject});
+    self.postMessage({type,id,request:token,...extra});
+  });
   const progress=detail=>self.postMessage({type:'security-progress',id,detail});
   let sources;
   const loadTimestampSources=()=>sources??=ask('timestamp-sources',{});

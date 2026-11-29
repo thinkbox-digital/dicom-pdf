@@ -9,7 +9,7 @@ test('certificate URLs require a concrete approved HTTPS origin',()=>{
   const policy=certificateNetwork('https://pki.example.test');
   assert.equal(signingCertificateUrl('https://pki.example.test/root.cer',policy.signingCaOrigins).hostname,'pki.example.test');
   assert.ok(policy.optionalHosts.includes('https://pki.example.test/*'));
-  assert.ok(policy.connectOrigins.split(' ').includes('https://raw.githubusercontent.com'));
+  assert.ok(policy.connectOrigins.split(' ').some(origin=>origin==='https://raw.githubusercontent.com'));
   assert.throws(()=>signingCertificateUrl('https://pki.example.test.evil/root.cer',policy.signingCaOrigins),/approved sites/);
   assert.throws(()=>signingCertificateUrl('http://pki.example.test/root.cer',policy.signingCaOrigins),/HTTPS/);
   assert.throws(()=>signingCertificateUrl('https://user:pass@pki.example.test/root.cer',policy.signingCaOrigins),/username/);
