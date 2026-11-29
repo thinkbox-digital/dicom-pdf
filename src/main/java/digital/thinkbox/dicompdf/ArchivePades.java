@@ -13,13 +13,14 @@ public final class ArchivePades {
     }
     public static SecurityReport renew(Path input,Path output,CertificatePolicy policy,String verapdf,Rfc3161Client timestamp,SigningIdentity c2paIdentity)throws Exception{
         if(verapdf==null||verapdf.isBlank())throw new IOException("Archival renewal requires PDF/A-4f validation");
+        Path destination=output.toAbsolutePath().normalize();
+        if(!destination.getFileName().toString().toLowerCase(java.util.Locale.ROOT).endsWith(".pdf")||Files.exists(destination,LinkOption.NOFOLLOW_LINKS))throw new IOException("Archival renewal requires a new PDF destination");
+        Files.createDirectories(destination.getParent());
+        HardLinkSupport.require(destination.getParent());
         boolean c2pa=ArchiveC2pa.present(input);
         if(c2pa&&c2paIdentity==null)throw new IOException("Renewing C2PA with B-LTA requires a C2PA signing identity for the new claim");
         if(c2pa)ArchiveC2pa.requireSigningCredential(c2paIdentity);
         requireArchive(ArchiveSecurity.verify(input,null,policy,verapdf,ArchiveSecurity.Protection.PADES_B_LTA));
-        Path destination=output.toAbsolutePath().normalize();
-        if(!destination.getFileName().toString().toLowerCase(java.util.Locale.ROOT).endsWith(".pdf")||Files.exists(destination,LinkOption.NOFOLLOW_LINKS))throw new IOException("Archival renewal requires a new PDF destination");
-        Files.createDirectories(destination.getParent());
         Path staged=Files.createTempFile(destination.getParent(),".dicom-renewal-",".pdf");Files.delete(staged);
         try{
             PdfSecurity.renew(input,staged,new PdfSecurity.Options(c2paIdentity,policy,timestamp,

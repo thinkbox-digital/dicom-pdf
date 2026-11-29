@@ -27,6 +27,8 @@ public final class ArchiveEvidence {
         Path destination=output.toAbsolutePath().normalize();
         if(Files.exists(destination,LinkOption.NOFOLLOW_LINKS))throw new IOException("Evidence destination must be new");
         if(destination.equals(pdf.toAbsolutePath().normalize())||previous!=null&&destination.equals(previous.toAbsolutePath().normalize()))throw new IOException("Evidence must not replace its source");
+        Files.createDirectories(destination.getParent());
+        HardLinkSupport.require(destination.getParent());
         var preserved=PackageTools.verify(pdf,null,options.verapdf());
         if(!"PASS".equals(preserved.sourceBytes().status())||!"PASS".equals(preserved.metadataAccuracy().status())||!"PASS".equals(preserved.pdfa4f().status()))
             throw new IOException("External renewal requires verified archive bytes, metadata and PDF/A-4f");
@@ -49,7 +51,6 @@ public final class ArchiveEvidence {
         var entry=new JsonObject();entry.add("binding",binding);entry.addProperty("cms",Base64.getEncoder().encodeToString(cms));chain.add(entry);
         var envelope=new JsonObject();envelope.addProperty("schemaVersion",1);envelope.addProperty("purpose",PURPOSE);envelope.add("entries",chain);
         byte[] bytes=canonical(envelope);if(bytes.length>MAX_BYTES)throw new IOException("External evidence exceeds size limit");
-        Files.createDirectories(destination.getParent());
         Path staged=Files.createTempFile(destination.getParent(),".dicom-evidence-",".json");
         try{
             Files.write(staged,bytes);

@@ -46,6 +46,7 @@ public final class ArchiveSecurity {
         Path root=input.toRealPath(),destination=output.toAbsolutePath().normalize();
         Files.createDirectories(destination.getParent());destination=destination.getParent().toRealPath().resolve(destination.getFileName());
         if(destination.startsWith(root)||Files.exists(destination,LinkOption.NOFOLLOW_LINKS))throw new IOException("Secure creation requires a new output PDF outside the input set");
+        HardLinkSupport.require(destination.getParent());
         Path working=Files.createTempDirectory("dicom-secure-");
         Path signed=Files.createTempFile(destination.getParent(),".dicom-secure-",".pdf");Files.delete(signed);
         Instant started=options.clock().instant();

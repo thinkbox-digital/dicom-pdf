@@ -1,5 +1,7 @@
 package digital.thinkbox.dicompdf;
 
+import digital.thinkbox.pdfsecurity.HardLinkSupport;
+
 import java.io.*;
 import java.nio.file.*;
 import java.nio.file.attribute.BasicFileAttributes;
@@ -41,15 +43,10 @@ final class DesktopReplacement implements AutoCloseable {
         }
         Path parent=Files.createDirectories(destination.getParent());
         if(!replacing()){
-            try{
-                directory=Files.createTempDirectory(parent,".dicom-pdf-link-probe-");
-                Path probe=Files.createFile(directory.resolve("source"));
-                Files.createLink(directory.resolve("link"),probe);
-            }catch(IOException|UnsupportedOperationException error){
-                throw new IOException("Creator could not verify hard-link support in the output folder. Save the PDF locally, then copy the finished PDF to USB.",error);
+            try{HardLinkSupport.require(parent);}
+            catch(IOException error){
+                throw new IOException("Creator could not verify hard-link support in the output folder. Save the PDF locally, then copy the finished PDF to USB.",error.getCause());
             }
-            DesktopInputs.remove(directory);
-            directory=null;
         }
         directory=SourceContent.privateDirectory(parent,".dicom-pdf-desktop-");
         staged=directory.resolve("archive.pdf");

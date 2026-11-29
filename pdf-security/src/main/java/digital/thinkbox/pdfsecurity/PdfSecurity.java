@@ -129,6 +129,7 @@ public final class PdfSecurity {
         Path destination=output.toAbsolutePath().normalize();
         if(Files.exists(destination,LinkOption.NOFOLLOW_LINKS)||input.toRealPath().equals(destination))throw new IOException("PDF security operations require a new destination");
         Files.createDirectories(destination.getParent());
+        HardLinkSupport.require(destination.getParent());
         Path work=Files.createTempDirectory(destination.getParent(),".pdf-security-"),staged=work.resolve("protected.pdf");
         try{
             var result=operation.run(staged,work);Files.createLink(destination,staged);return result;
