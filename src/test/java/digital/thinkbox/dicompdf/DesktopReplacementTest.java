@@ -2,6 +2,7 @@ package digital.thinkbox.dicompdf;
 
 import java.io.IOException;
 import java.nio.file.*;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import static org.junit.jupiter.api.Assertions.*;
@@ -25,14 +26,30 @@ class DesktopReplacementTest {
         try(var publication=DesktopReplacement.inspect(source,target)){
             assertFalse(publication.replacing());
             stage=publication.stage(()->false);
-            Files.writeString(stage,"completed conversion");
             Files.writeString(stage.resolveSibling("worker-partial.pdf"),"temporary PDF");
             Files.writeString(target,"created by another application");
-            assertThrows(IOException.class,()->publication.commit(()->false));
+            Files.writeString(stage,"completed conversion");
+            var failure=assertThrows(IOException.class,()->publication.commit(()->false));
+            assertInstanceOf(FileAlreadyExistsException.class,failure.getCause());
             assertFalse(publication.committed());
         }
         assertEquals("created by another application",Files.readString(target));
         assertFalse(Files.exists(stage.getParent()));
+    }
+    @Test void aDestinationWithoutHardLinksFailsBeforeConversion()throws Exception{
+        Path source=Files.createDirectory(root.resolve("inputs"));
+        try(var filesystem=FileSystems.newFileSystem(root.resolve("destination.zip"),Map.of("create","true"))){
+            Path target=filesystem.getPath("/archive.pdf");
+            try(var publication=DesktopReplacement.inspect(source,target)){
+                var failure=assertThrows(IOException.class,()->publication.stage(()->false));
+                assertInstanceOf(UnsupportedOperationException.class,failure.getCause());
+                assertTrue(failure.getMessage().contains("Save the PDF locally, then copy the finished PDF to USB."));
+                assertFalse(publication.committed());
+            }
+            try(var entries=Files.list(target.getParent())){
+                assertEquals(0,entries.count());
+            }
+        }
     }
     @Test void aNewArchivePublishesOnlyAfterCommit()throws Exception{
         Path source=Files.createDirectory(root.resolve("inputs")),target=root.resolve("archive.pdf");

@@ -40,6 +40,17 @@ final class DesktopReplacement implements AutoCloseable {
             checkUnchanged();originalHash=hash(destination,stopped);checkUnchanged();
         }
         Path parent=Files.createDirectories(destination.getParent());
+        if(!replacing()){
+            try{
+                directory=Files.createTempDirectory(parent,".dicom-pdf-link-probe-");
+                Path probe=Files.createFile(directory.resolve("source"));
+                Files.createLink(directory.resolve("link"),probe);
+            }catch(IOException|UnsupportedOperationException error){
+                throw new IOException("Creator could not verify hard-link support in the output folder. Save the PDF locally, then copy the finished PDF to USB.",error);
+            }
+            DesktopInputs.remove(directory);
+            directory=null;
+        }
         directory=SourceContent.privateDirectory(parent,".dicom-pdf-desktop-");
         staged=directory.resolve("archive.pdf");
         return staged;
@@ -56,7 +67,7 @@ final class DesktopReplacement implements AutoCloseable {
             // ATOMIC_MOVE can replace an existing destination even without REPLACE_EXISTING.
             try{Files.createLink(destination,staged);}
             catch(FileAlreadyExistsException collision){throw new IOException("The output PDF appeared during conversion. Choose another path or confirm replacement on retry.",collision);}
-            catch(UnsupportedOperationException unsupported){throw new IOException("Choose an output filesystem that supports hard links for atomic publication.",unsupported);}
+            catch(IOException|UnsupportedOperationException error){throw new IOException("Creator could not publish the PDF using a hard link. Save the PDF locally, then copy the finished PDF to USB.",error);}
         }
         committed=true;
     }

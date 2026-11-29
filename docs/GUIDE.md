@@ -59,7 +59,9 @@ created. A display failure does not mean an original was discarded.
 If the output already exists, choose **Replace** or **Cancel**. Replacement happens
 only after creation succeeds; a failed or cancelled conversion keeps the old PDF.
 The app will not overwrite source files.
-Publishing a new PDF requires a destination filesystem that supports hard links.
+Before conversion, Creator checks whether the output filesystem can create the
+hard links required to publish a new PDF. For exFAT or FAT32 USB drives, save the
+PDF locally, then copy the finished PDF to the USB drive.
 If a file appears at the destination during conversion, Creator preserves it and
 asks you to choose another name or confirm replacement on retry.
 
