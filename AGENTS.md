@@ -42,3 +42,19 @@ Every Chrome extension rebuild must advance its minor version, resetting patch
 to zero. `npm --prefix viewer run build` and its `build:extension` alias build
 the extension and synchronize the package, lockfile, extension manifest and
 documented ZIP names.
+
+# GitHub Releases
+
+Use the EA-PDF release layout and the title `DICOM PDF <version>`. Link directly
+to the assets for that release using the labels below. Publish the sections in
+this order.
+
+1. **Java downloads** with links labeled **Creator** and **Desktop Viewer**.
+2. **Browser extensions** with a link labeled **Chromium**.
+3. A collapsible **Supplementary files** section with links labeled **Creator
+   command-line JAR**, **Example archives (ZIP)**, and **SHA-256 checksums**.
+4. **Release notes** with the application and extension versions, user-visible
+   changes, and the Java requirement.
+
+Keep only the latest published release visible. Verify the new release and its
+download links before removing earlier release entries.
