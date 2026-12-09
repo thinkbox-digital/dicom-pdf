@@ -195,7 +195,7 @@ export function createStudyNavigation({container,entries,onSelect,getThumbnail,i
       const information=element('span','series-information'),name=element('strong','series-name',series.modalityLabel),description=element('span','series-description',series.description);
       const count=element('span','series-count',`${series.count} file${series.count===1?'':'s'}${series.frameCount>series.imageCount?` · ${series.frameCount} frames`:''}${series.number?` · Series ${series.number}`:''}`);
       information.append(name,description,count);button.append(box,information);
-      button.setAttribute('aria-label',`${series.modalityLabel}: ${series.description}, ${count.textContent}`);
+      box.setAttribute('aria-hidden','true');
       button.title=`Supplied description: ${series.raw.descriptions.join('; ') || 'Not provided'}\nSeries ID: ${series.uid || 'Not provided'}`;
       button.addEventListener('click',()=>{if(current())onSelect?.(series.selectionIndex);});
       button.addEventListener('focus',()=>request(series,box));list.append(button);buttons.set(series.key,button);

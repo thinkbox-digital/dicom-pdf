@@ -12,6 +12,7 @@ import argparse
 import bz2
 from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
 from datetime import datetime, timezone
+import fcntl
 import gzip
 import hashlib
 import json
@@ -325,7 +326,7 @@ def select_examples(root: Path, name: str | None, *, allow_empty=False) -> list[
     return pdfs
 
 
-def signing_files(config: Path) -> set[tuple[int, str]]:
+def signing_files(config: Path, *, cleared_output: Path | None = None) -> set[tuple[int, str]]:
     if not config.is_file():
         raise ValueError("PAdES is on. Supply a PADES_B_LTA policy with --security-config, "
                          "set DICOM_REGENERATE_SECURITY_CONFIG, or use --pades off.")
@@ -336,6 +337,18 @@ def signing_files(config: Path) -> set[tuple[int, str]]:
     policy = json.loads(data)
     if not isinstance(policy, dict) or policy.get("protection") != "PADES_B_LTA":
         raise ValueError("PAdES security configuration must set protection to PADES_B_LTA")
+    if cleared_output is not None:
+        references = [config]
+        for key in ("pkcs12", "passphraseFile", "verapdf"):
+            if isinstance(policy.get(key), str) and policy[key].strip():
+                references.append(config.parent / policy[key])
+        for key in ("trustCertificates", "supportingCertificates", "crls", "ocsps"):
+            references.extend(config.parent / name for name in policy.get(key, []))
+        for path in references:
+            if points_into(path, cleared_output):
+                raise ValueError("Output to empty must not contain the signing policy or its files")
+            if not path.is_file():
+                raise ValueError(f"Signing policy references a missing file: {path}")
     protected = set()
     for key in ("pkcs12", "passphraseFile"):
         value = policy.get(key)
@@ -384,6 +397,26 @@ def run_java(args, report: Path, processors: int, operation: str,
 
 def has_pdf_output(path: Path) -> bool:
     return not path.is_symlink() and path.is_file()
+
+
+def points_into(path: Path, directory: Path) -> bool:
+    return Path(os.path.abspath(path)).is_relative_to(directory) or path.resolve().is_relative_to(directory)
+
+
+def empty_output(output: Path) -> None:
+    try:
+        directory = os.open(output, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    except FileNotFoundError:
+        return
+    try:
+        with os.scandir(directory) as entries:
+            for entry in entries:
+                if entry.is_dir(follow_symlinks=False):
+                    shutil.rmtree(entry.name, dir_fd=directory)
+                else:
+                    os.unlink(entry.name, dir_fd=directory)
+    finally:
+        os.close(directory)
 
 
 def publish_pdf(pending: Path, output: Path, *, new_only: bool) -> str:
@@ -467,8 +500,7 @@ def run_job(source: Path, output: Path, report: Path, args, processors: int, *, 
                 raise ValueError("Original input changed during conversion")
             output_size = pending.stat().st_size
             output_hash = archives.fingerprint(pending)
-            # Existing PDFs survive every staging/conversion failure. Publish
-            # only a completed conversion from the staging directory.
+            # Publish only a completed conversion from the staging directory.
             output.parent.mkdir(parents=True, exist_ok=True)
             with worker_cancelled.get_lock():
                 check_cancelled()
@@ -542,8 +574,8 @@ def main(argv=None) -> int:
   dicom-regenerate --all                      Convert every entry in in/.
   dicom-regenerate --example CT               Rebuild the CT examples from their embedded originals.
   dicom-regenerate --example                  Rebuild all example PDFs in place under examples/.
-  dicom-regenerate --everything --dry-run     List the input and example PDFs to rebuild.
-  dicom-regenerate --everything               Rebuild both collections with C2PA and PAdES.
+  dicom-regenerate --everything --dry-run     Preview output cleanup and the PDFs to rebuild.
+  dicom-regenerate --everything               Empty out/, convert all inputs and rebuild all examples.
   dicom-regenerate --all --pades off          Keep C2PA and skip PAdES signing.
 
 PAdES uses a PADES_B_LTA JSON policy with a signing identity and TSA settings.
@@ -558,11 +590,12 @@ The repository default is target/dicom-regenerate/signing.json.
     selection.add_argument("--all", action="store_true", help="rebuild PDFs for all entries in in/")
     selection.add_argument("--example", nargs="?", const="", metavar="PATH",
                            help="rebuild all example PDFs, a modality directory, or one PDF")
-    selection.add_argument("--everything", action="store_true", help="convert all inputs and rebuild all examples")
+    selection.add_argument("--everything", action="store_true",
+                           help="empty the selected output directory before converting all inputs and rebuilding examples")
     parser.add_argument("--input", type=Path, help="override in/, or the examples/ root with --example")
     parser.add_argument("--output", type=Path,
                         help="override the PDF directory under out/, with examples in its examples/ subdirectory")
-    parser.add_argument("--jar", type=Path, default=PROJECT / "dist/dicom-pdf-0.70.0.jar")
+    parser.add_argument("--jar", type=Path, default=PROJECT / "dist/dicom-pdf-0.76.0.jar")
     parser.add_argument("--java", default="java")
     parser.add_argument("--source-role", choices=SOURCE_ROLES,
                         help="override the role (default: archival-master or the role declared by an example)")
@@ -570,15 +603,18 @@ The repository default is target/dicom-regenerate/signing.json.
     parser.add_argument("--pades", choices=("on", "off"), default="on", help="apply PAdES B-LTA signing (default: on)")
     parser.add_argument("--security-config", type=Path, help="local PAdES B-LTA signing JSON")
     parser.add_argument("--timeout", type=int, default=1800, help="maximum seconds per Java operation (default: 1800)")
-    parser.add_argument("--dry-run", action="store_true", help="list planned PDFs without converting or replacing anything")
+    parser.add_argument("--dry-run", action="store_true", help="preview the run without changing any files")
     args = parser.parse_args(argv)
     example_only = args.example is not None
     rebuild_examples = example_only or args.everything
     output_override = args.output is not None
     if output_override or not example_only:
-        args.output = (args.output or PROJECT / "out").resolve()
+        output = args.output or PROJECT / "out"
+        args.output = output.resolve()
         if not args.output.is_relative_to(PROJECT / "out"):
             parser.error("--output must stay under the repository's out/ directory")
+        if args.everything and args.output != Path(os.path.abspath(output)):
+            parser.error("output to empty must not use symbolic links")
     examples = PROJECT / "examples"
     args.example_output = args.output / "examples" if output_override else examples
     if args.timeout <= 0:
@@ -594,6 +630,8 @@ The repository default is target/dicom-regenerate/signing.json.
         output_roots.append(args.output)
     if any(path.is_relative_to(source_root) for path in output_roots for source_root in source_roots):
         parser.error("input must not contain output or regeneration reports")
+    if args.everything and any(path.is_relative_to(args.output) for path in (*source_roots, reports.resolve())):
+        parser.error("output to empty must not contain inputs, examples or regeneration reports")
     plans = []
     if not example_only:
         allow_missing = args.input is None and (args.new_only or args.everything)
@@ -609,7 +647,8 @@ The repository default is target/dicom-regenerate/signing.json.
         parser.error("No input entries or example PDFs found")
     destinations = []
     for source, path, _, example in plans:
-        destination = path.resolve()
+        # Existing entries below output are removed before these plans are used.
+        destination = path if args.everything and path.is_relative_to(args.output) else path.resolve()
         protected_roots = source_roots
         if example and not output_override and destination == source.resolve():
             # An example may replace its own source PDF after a successful conversion.
@@ -624,21 +663,26 @@ The repository default is target/dicom-regenerate/signing.json.
     for _, destination, label, _ in plans:
         print(f"{label} -> {destination.relative_to(PROJECT)}", flush=True)
     if args.dry_run:
+        if args.everything:
+            print(f"Would empty {args.output.relative_to(PROJECT)}/ before conversion.")
         print(f"Dry run: {len(plans)} PDFs; no files changed.")
         return 0
     if not plans:
         print("No new inputs to convert.")
         return 0
-    args.jar = args.jar.resolve()
     if not args.jar.is_file():
         parser.error("CLI JAR missing; build it first or specify --jar")
-    if shutil.which(args.java) is None:
+    java = shutil.which(args.java)
+    if java is None:
         parser.error("Java executable missing; install Java 21 or specify --java")
+    if args.everything and any(points_into(path, args.output) for path in (args.jar, Path(java))):
+        parser.error("output to empty must not contain the CLI JAR or Java executable")
+    args.jar = args.jar.resolve()
     args.protected_files = set()
     if args.pades == "on":
         args.security_config = Path(args.security_config or os.environ.get("DICOM_REGENERATE_SECURITY_CONFIG")
                                     or reports / "signing.json").resolve()
-        args.protected_files = signing_files(args.security_config)
+        args.protected_files = signing_files(args.security_config, cleared_output=args.output if args.everything else None)
     processors, affinity, memory_mib = available_resources()
     if memory_mib < JVM_MEMORY_MIB:
         parser.error(f"Regeneration needs {JVM_MEMORY_MIB} MiB of available RAM after the OS reserve "
@@ -655,11 +699,16 @@ The repository default is target/dicom-regenerate/signing.json.
         summary["exampleOutput"] = str(args.example_output)
     # Each job starts its own JVM. Keep the JAR available until every worker
     # stops, even if a new release replaces it in dist/ during the batch.
-    with tempfile.TemporaryDirectory(prefix="cli-", dir=run) as temporary:
+    with (reports / "batch.lock").open("a") as lock, tempfile.TemporaryDirectory(prefix="cli-", dir=run) as temporary:
+        # Keep other regeneration runs from publishing while --everything empties output.
+        fcntl.flock(lock, fcntl.LOCK_EX if args.everything else fcntl.LOCK_SH)
         run_jar = Path(temporary) / args.jar.name
         shutil.copyfile(args.jar, run_jar)
         args.jar = run_jar
         print(f"Reports: {run.relative_to(PROJECT)}", flush=True)
+        if args.everything:
+            print(f"Emptying {args.output.relative_to(PROJECT)}/ before conversion.", flush=True)
+            empty_output(args.output)
         run_batch(plans, run, args, summary, processors, affinity, memory_mib)
     created = sum(result["status"] == "created" for result in summary["results"])
     failed = sum(result["status"] == "failed" for result in summary["results"])
@@ -673,6 +722,6 @@ if __name__ == "__main__":
     try:
         sys.exit(main())
     except KeyboardInterrupt:
-        sys.exit("Cancelled. Completed PDFs remain published; unfinished conversions do not replace existing PDFs.")
+        sys.exit("Cancelled. Completed PDFs remain published.")
     except Exception as error:
         sys.exit(f"Regeneration failed: {error}")

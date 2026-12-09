@@ -9,7 +9,6 @@ import java.util.zip.*;
 
 /** Private, bounded staging for single-file and ZIP desktop inputs. Masters stay untouched. */
 final class DesktopInputs {
-    private static final long TOTAL=Long.MAX_VALUE;
     private DesktopInputs(){}
     static Path prepare(Path selected,Path stage,BooleanSupplier stopped)throws IOException{
         return prepare(selected,stage,stopped,null);
@@ -21,15 +20,18 @@ final class DesktopInputs {
         if(Files.isSymbolicLink(selected))throw new IOException("Select a regular file or directory, not a symbolic link.");
         if(Files.isDirectory(selected)){progress.accept("Selected folder is ready; subfolders will be included.");return selected.toRealPath();}
         if(!Files.isRegularFile(selected))throw new IOException("Choose an existing file, directory or ZIP archive.");
+        long limit=PackageLimits.originalBytes();
         Files.createDirectory(stage);
         Path original=stage.resolve(selected.getFileName());
         progress.accept("Copying the selected input into temporary staging…");
         long size=Files.size(selected),copied;
+        boolean zipInput=selected.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".zip");
+        if(!zipInput&&size>limit)throw new IOException("Originals exceed the configured byte limit");
         try(var in=Files.newInputStream(selected);var out=Files.newOutputStream(original,StandardOpenOption.CREATE_NEW)){
-            copied=copy(in,out,Math.min(PackageLimits.PAYLOAD,TOTAL),stopped,null);
+            copied=copy(in,out,size,stopped,null);
         }
         if(copied!=size)throw new IOException("Source size changed during staging. No archive was created.");
-        if(!selected.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".zip"))return stage;
+        if(!zipInput)return stage;
         long total=0;int files=0;Set<String> names=new HashSet<>();
         Path contents=stage.resolve("contents");Files.createDirectory(contents);
         try(var zip=new ZipFile(original.toFile())){
@@ -45,11 +47,11 @@ final class DesktopInputs {
                 Path destination=contents.resolve(name).normalize();if(!destination.startsWith(contents))throw new IOException("ZIP path escapes staging.");
                 if(entry.isDirectory()){Files.createDirectories(destination);continue;}
                 files++;
-                progress.accept("Unpacking ZIP file "+files+"/"+count+": "+name.replaceAll("[\\p{Cntrl}]","?"));
-                if(entry.getSize()>TOTAL-total)throw new IOException("ZIP expanded data exceeds archive limits.");
+                progress.accept("Unpacking ZIP file "+files+"/"+count);
+                if(entry.getSize()>limit-total)throw new IOException("ZIP expanded data exceeds archive limits.");
                 Files.createDirectories(destination.getParent());CRC32 crc=new CRC32();long length;
                 try(var in=zip.getInputStream(entry);var out=Files.newOutputStream(destination,StandardOpenOption.CREATE_NEW)){
-                    length=copy(in,out,Math.min(PackageLimits.PAYLOAD,TOTAL-total),stopped,crc);
+                    length=copy(in,out,Math.min(PackageLimits.PAYLOAD,limit-total),stopped,crc);
                 }
                 if(entry.getSize()!=length||entry.getCrc()!=crc.getValue())throw new IOException("ZIP entry size or CRC does not match. No archive was created.");
                 total+=length;

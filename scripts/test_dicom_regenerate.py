@@ -236,22 +236,42 @@ if 'fail.dcm' in entries:
             self.assertIn("4608 MiB of available RAM after the OS reserve", stderr.getvalue())
 
     def test_everything_rebuilds_examples_from_originals_and_inputs(self):
-        (self.source / "image.dcm").write_bytes(b"input image")
+        source = self.source / "image.dcm"
+        source.write_bytes(b"input image")
         example = self.root / "examples/CT/nested/series.pdf"
         example.parent.mkdir(parents=True)
         example.write_bytes(b"%PDF-existing example")
         (example.parent / "README.md").write_text("Reference material")
+        destination = self.root / "out"
+        previous = destination / "old/nested.pdf"
+        previous.parent.mkdir(parents=True)
+        previous.write_bytes(b"%PDF-stale")
+        linked_input = destination / "image.dcm.pdf"
+        linked_input.symlink_to(source)
         jar, java = self.jar, self.fake_java()
         output = StringIO()
         default_policy = self.root / regenerate.REPORTS / "signing.json"
         default_policy.parent.mkdir(parents=True)
         for name in ("credential.p12", "passphrase.txt", self.policy.name):
             shutil.copyfile(self.root / name, default_policy.parent / name)
+        arguments = ["--everything", "--jar", str(jar), "--java", str(java)]
+        run_batch = regenerate.run_batch
+
+        def run_after_cleanup(*args):
+            self.assertFalse(previous.parent.exists())
+            self.assertFalse(linked_input.is_symlink())
+            self.assertEqual(b"input image", source.read_bytes())
+            return run_batch(*args)
+
         with patch.object(regenerate, "PROJECT", self.root), patch.dict(os.environ, DICOM_REGENERATE_SECURITY_CONFIG=""), redirect_stdout(output):
-            self.assertEqual(0, regenerate.main(["--everything", "--jar", str(jar), "--java", str(java)]))
+            self.assertEqual(0, regenerate.main([*arguments, "--dry-run"]))
+            self.assertIn("Dry run: 2 PDFs", output.getvalue())
+            self.assertEqual(b"%PDF-stale", previous.read_bytes())
+            self.assertTrue(linked_input.is_symlink())
+            with patch.object(regenerate, "run_batch", side_effect=run_after_cleanup):
+                self.assertEqual(0, regenerate.main(arguments))
             report = self.reports(output.getvalue()) / "input-0002"
-        self.assertTrue((self.root / "out/image.dcm.pdf").is_file())
-        self.assertFalse((self.root / "out/examples").exists())
+        self.assertEqual(["image.dcm.pdf"], [path.name for path in destination.iterdir()])
         self.assertIn("examples/CT/nested/series.pdf -> examples/CT/nested/series.pdf", output.getvalue())
         self.assertEqual(b"%PDF-1.7\nsynthetic test output", example.read_bytes())
         self.assertEqual({"series/image.dcm": b"recovered DICOM".hex()},
@@ -262,6 +282,50 @@ if 'fail.dcm' in entries:
         self.assertEqual("deidentified-copy", args[args.index("--source-role") + 1])
         self.assertEqual("on", args[args.index("--c2pa") + 1])
         self.assertEqual(str(default_policy), args[args.index("--security-config") + 1])
+
+    def test_everything_respects_output_override_and_checks_signing_before_cleanup(self):
+        (self.source / "image.dcm").write_bytes(b"input image")
+        output = self.root / "out"
+        selected = output / "selected"
+        selected.mkdir(parents=True)
+        previous = selected / "stale.pdf"
+        previous.write_bytes(b"%PDF-stale")
+        unrelated = output / "unrelated.pdf"
+        unrelated.write_bytes(b"%PDF-unrelated")
+        arguments = ["--everything", "--output", str(selected), "--jar", str(self.jar),
+                     "--java", str(self.fake_java())]
+        with (patch.object(regenerate, "PROJECT", self.root),
+              patch.object(regenerate, "available_resources", return_value=(1, [], 4608)),
+              redirect_stdout(StringIO())):
+            missing_policy = self.root / "missing-signing.json"
+            with self.assertRaisesRegex(ValueError, "Supply a PADES_B_LTA policy"):
+                regenerate.main([*arguments, "--security-config", str(missing_policy)])
+            policy = json.loads(self.policy.read_text())
+            policy["trustCertificates"] = ["missing-root.pem"]
+            self.policy.write_text(json.dumps(policy))
+            with self.assertRaisesRegex(ValueError, "Signing policy references a missing file: .*missing-root.pem"):
+                regenerate.main([*arguments, "--security-config", str(self.policy)])
+            self.assertEqual(b"%PDF-stale", previous.read_bytes())
+            self.assertEqual(0, regenerate.main([*arguments, "--pades", "off"]))
+        self.assertEqual(["image.dcm.pdf"], [path.name for path in selected.iterdir()])
+        self.assertEqual(b"%PDF-unrelated", unrelated.read_bytes())
+
+    def test_everything_rejects_output_containing_input(self):
+        nested_input = self.root / "out/incoming"
+        nested_input.mkdir(parents=True)
+        original = nested_input / "image.dcm"
+        original.write_bytes(b"input image")
+        arguments = ["--everything", "--input", str(nested_input), "--pades", "off",
+                     "--jar", str(self.jar), "--java", str(self.fake_java())]
+        with (patch.object(regenerate, "PROJECT", self.root),
+              patch.object(regenerate, "run_batch") as batch,
+              patch("sys.stderr", new_callable=StringIO),
+              redirect_stdout(StringIO()),
+              self.assertRaises(SystemExit) as failed):
+            regenerate.main(arguments)
+        self.assertEqual(2, failed.exception.code)
+        batch.assert_not_called()
+        self.assertEqual(b"input image", original.read_bytes())
 
     def test_example_only_replaces_successful_examples_in_place(self):
         examples = self.root / "examples/CT"
@@ -340,8 +404,11 @@ if 'fail.dcm' in entries:
         self.output.mkdir(parents=True)
         target = self.output / "image.dcm.pdf"
         target.write_bytes(b"%PDF-old")
+        unrelated = self.output / "unrelated.pdf"
+        unrelated.write_bytes(b"%PDF-unrelated")
         self.run_cli("--all")
         self.assertNotEqual(b"%PDF-old", target.read_bytes())
+        self.assertEqual(b"%PDF-unrelated", unrelated.read_bytes())
 
     def test_nested_zip_and_gzip_expand_without_dropping_archive_bytes(self):
         folder = self.source / "series"

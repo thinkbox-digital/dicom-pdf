@@ -12,6 +12,15 @@ final class PackageLimits {
 
     private PackageLimits() {}
 
+    static final String ORIGINAL_BYTES_PROPERTY = "dicompdf.maxOriginalBytes";
+    static long originalBytes() {
+        String configured = System.getProperty(ORIGINAL_BYTES_PROPERTY);
+        if (configured == null) return Long.MAX_VALUE;
+        long limit = Long.parseLong(configured);
+        if (limit <= 0) throw new IllegalArgumentException("dicompdf.maxOriginalBytes must be positive");
+        return limit;
+    }
+
     static OutputStream documentOutput(OutputStream destination, long limit) {
         Objects.requireNonNull(destination);
         if (limit < 1) throw new IllegalArgumentException("Invalid document limit");

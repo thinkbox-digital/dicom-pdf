@@ -291,21 +291,26 @@ class EntryElement {
 }
 let entrySequence=0;
 async function entryHarness({existing=false}={}){
-  const previous=Object.fromEntries(['document','location','history','chrome','fetch','__entryApp'].map(key=>[key,Object.getOwnPropertyDescriptor(globalThis,key)]));
+  const previous=Object.fromEntries(['window','document','location','history','chrome','fetch','__entryApp'].map(key=>[key,Object.getOwnPropertyDescriptor(globalThis,key)]));
   let input=0,host=false,setting=true,requests=0,fetches=0,inGesture=false;const nodes=new Map(),events=new Map(),loads=[];
   const status=new EntryElement('status'),body=new EntryElement(),header={prepend:node=>nodes.set(node.id,node)};nodes.set('status',status);
   if(existing)nodes.set('enable-local-access',new EntryElement('enable-local-access'));
   const root={body,getElementById:id=>nodes.get(id)||null,createElement:()=>new EntryElement(),querySelector:()=>header,
     addEventListener:(type,handler,capture)=>{assert.equal(capture,true);if(!events.has(type))events.set(type,[]);events.get(type).push(handler);}};
-  const app={beginInputRequest:()=>++input,isInputRequestCurrent:token=>token===input,loadPdfBytes:async(bytes,options)=>{loads.push({bytes,options});return true;}};
+  const app={readerHost:{},beginInputRequest:()=>++input,isInputRequestCurrent:token=>token===input,loadPdfBytes:async(bytes,options)=>{loads.push({bytes,options});return true;}};
   const api={runtime:{sendMessage:async()=>({ok:true,source:SOURCE})},extension:{isAllowedFileSchemeAccess:async()=>setting},permissions:{contains:async()=>host,request:query=>{assert.equal(inGesture,true);assert.deepEqual(query,{origins:['file:///*']});host=true;requests++;return Promise.resolve(true);}}};
+  const window={};
+  window.parent=window;
   let finalUrl;
-  for(const [key,value] of Object.entries({document:root,location:{href:viewerLaunchUrl(VIEWER,tokenFor(existing?2:1))},history:{replaceState:(_state,_unused,url)=>{finalUrl=url;}},chrome:api,
+  for(const [key,value] of Object.entries({window,document:root,location:{href:viewerLaunchUrl(VIEWER,tokenFor(existing?2:1))},history:{replaceState:(_state,_unused,url)=>{finalUrl=url;}},chrome:api,
     fetch:async()=>{fetches++;return new Response(new Uint8Array([1,2,3]));},__entryApp:app}))Object.defineProperty(globalThis,key,{value,writable:true,configurable:true});
   const original=await readFile(new URL('entry.js',import.meta.url),'utf8');
-  const source=original.replace("import {loadPdfBytes,beginInputRequest,isInputRequestCurrent} from '../app.js';",'const {loadPdfBytes,beginInputRequest,isInputRequestCurrent}=globalThis.__entryApp;')
+  const appSource='export const {loadPdfBytes,beginInputRequest,isInputRequestCurrent,readerHost}=globalThis.__entryApp;\n// harness '+(++entrySequence);
+  const appUrl='data:text/javascript,'+encodeURIComponent(appSource);
+  const source=original.replaceAll("'../app.js'",JSON.stringify(appUrl))
     .replace("import {openInitialPdf} from './initial-pdf.mjs';",'import {openInitialPdf} from '+JSON.stringify(new URL('initial-pdf.mjs',import.meta.url).href)+';');
-  await import('data:text/javascript;base64,'+Buffer.from(source+'\n// harness '+(++entrySequence)).toString('base64'));
+  const entry=await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'));
+  assert.equal(entry.readerHost,app.readerHost);
   await until(()=>nodes.get('enable-local-access')?.hidden===false);
   return {nodes,events,loads,button:nodes.get('enable-local-access'),get input(){return input;},get requests(){return requests;},get fetches(){return fetches;},get finalUrl(){return finalUrl;},
     dispatch(type,event){for(const handler of events.get(type)||[])handler(event);},

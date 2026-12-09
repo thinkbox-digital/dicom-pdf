@@ -8,6 +8,11 @@ To view a converted DICOM archive, choose **Open PDF…** or drop the PDF onto t
 viewer. Use the desktop creator or command-line converter for loose DICOM files,
 folders, and ZIP archives.
 
+`dicom-regenerate --everything` empties `out/` before converting `in/` and
+rebuilding the PDFs in `examples/`. With `--output`, it empties only the
+specified output directory and writes the rebuilt examples there. Add
+`--dry-run` to preview the cleanup and conversions.
+
 Cryptographic hashes, C2PA Content Credentials, optional institutional digital signatures (including PAdES B-LTA), trusted timestamps, and independent validation provide evidence of integrity and authenticated export provenance. Signed, timestamped evidence-renewal files can extend that evidence without changing the original archive. The long-term goal is to keep records verifiable as technology and cryptographic standards evolve.
 
 The goal is a standards-based, vendor-neutral solution for medical imaging manufacturers and healthcare organizations, allowing patients to retain, verify, view, and share their original records for decades without depending on proprietary software, obsolete viewers, or continued access to the originating institution.

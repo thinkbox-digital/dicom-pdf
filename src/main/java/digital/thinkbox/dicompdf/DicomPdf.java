@@ -61,7 +61,7 @@ public final class DicomPdf {
         Files.createDirectories(destination.getParent());
         destination = destination.getParent().toRealPath().resolve(destination.getFileName());
         if (destination.startsWith(root)) throw new IllegalArgumentException("Output must be outside the input directory");
-        try(var capture=capture(root,progress)){
+        try(var capture=capture(root,Math.min(attachmentLimit, PackageLimits.originalBytes()),progress)){
         List<Source> sources=capture.sources();
         byte[] receipt=importReceipt==null?null:ImportProvenance.validate(importReceipt);
         if(receipt!=null){
@@ -101,7 +101,7 @@ public final class DicomPdf {
                 pages(doc, font, inventoryWrapped);
                 List<Manifest.Image> images = new ArrayList<>();
                 for (Source source : sources) {
-                    progress.accept("Writing reference page and embedding original "+(images.size()+1)+"/"+sources.size()+": "+displayPath(source.relative));
+                    progress.accept("Writing reference page and embedding original "+(images.size()+1)+"/"+sources.size());
                     var dicom = source.dicom;
                     Path preview=source.preview;
                     String status = preview == null ? "unrendered" : "rendered";
@@ -193,8 +193,7 @@ public final class DicomPdf {
         }
     }
 
-    private static String displayPath(String path){return path.replaceAll("[\\p{Cntrl}]","?");}
-    private static Capture capture(Path root,Consumer<String> progress)throws Exception {
+    private static Capture capture(Path root,long originalLimit,Consumer<String> progress)throws Exception {
         Path directory=SourceContent.scratchDirectory("source-snapshot-",root);
         var sources=new ArrayList<Source>();var captured=new Capture(directory,sources);
         try{
@@ -203,6 +202,14 @@ public final class DicomPdf {
             boolean reuseStage=stagedInputs!=null&&root.equals(Path.of(stagedInputs));
             progress.accept("Scanning selected inputs…");
             var paths=InputFiles.collect(root);
+            long remaining=originalLimit;
+            long[] sizes=new long[paths.size()];
+            for(int i=0;i<paths.size();i++){
+                long size=Files.size(paths.get(i));
+                if(size>remaining)throw new IOException("Originals exceed the configured byte limit");
+                sizes[i]=size;
+                remaining-=size;
+            }
             progress.accept("Found "+paths.size()+" supplied files; capturing originals and preparing reference images…");
             int workers=captureWorkers(paths.size());
             progress.accept("Preparing reference images with "+workers+" worker"+(workers==1?"":"s")+"…");
@@ -215,7 +222,7 @@ public final class DicomPdf {
                         while(dispatched<paths.size() && dispatched-finished<workers){
                             final int index=dispatched++;
                             completion.submit(()->{
-                                ordered[index]=captureSource(root,paths.get(index),directory,index,reuseStage);
+                                ordered[index]=captureSource(root,paths.get(index),directory,index,reuseStage,sizes[index]);
                                 return index;
                             });
                         }
@@ -223,7 +230,7 @@ public final class DicomPdf {
                         try{index=completion.take().get();}
                         catch(ExecutionException failure){if(failure.getCause() instanceof Exception cause)throw cause;throw failure;}
                         Source source=ordered[index];
-                        progress.accept("Prepared file "+(++finished)+"/"+paths.size()+": "+displayPath(source.relative)+" — "+(source.preview==null?"original preserved without a reference image":"reference image ready"));
+                        progress.accept("Prepared file "+(++finished)+"/"+paths.size()+" — "+(source.preview==null?"original preserved without a reference image":"reference image ready"));
                     }
                     Collections.addAll(sources,ordered);
                 }finally{executor.shutdownNow();}
@@ -239,12 +246,12 @@ public final class DicomPdf {
         int workers = Math.min(files, Math.min(requested, runtime.availableProcessors()));
         return (int) Math.max(1, Math.min(workers, workersByHeap));
     }
-    private static Source captureSource(Path root,Path path,Path directory,int index,boolean reuseStage)throws Exception{
+    private static Source captureSource(Path root,Path path,Path directory,int index,boolean reuseStage,long observed)throws Exception{
         if(!Files.isRegularFile(path,LinkOption.NOFOLLOW_LINKS))throw new IOException("Input is not a regular file");
-        long observed=Files.size(path);
+        if(observed!=Files.size(path))throw new IOException("Source size changed before archival capture");
         var content=SourceContent.file(path);
         if(!reuseStage){
-            content=content.snapshot(directory.resolve("source-"+index+".dcm"),Long.MAX_VALUE);
+            content=content.snapshot(directory.resolve("source-"+index+".dcm"),observed);
             if(!content.digest().equals(SourceContent.file(path).digest()))
                 throw new IOException("Source changed while its archival snapshot was captured");
         }

@@ -445,6 +445,7 @@ renewals where present. Certificate paths and signed CRL or OCSP evidence are
 checked offline at the applicable time. Trusted time requires a verified TSA
 certificate path, timestamp usage, and revocation evidence.
 
+The browser viewer starts with the bundled timestamp CA and network retrieval disabled.
 With **Get timestamp CA certificates online** enabled, the viewer downloads
 public timestamp CA certificates from the official DigiCert timestamping
 repository and the C2PA timestamp trust list. It checks the DigiCert download
@@ -556,3 +557,5 @@ Inspect the report's validation results and signer trust; the command's exit
 status alone does not establish authentication. A local or privately issued
 certificate can have valid signatures and content binding while remaining
 untrusted to a public validator. Configure trust independently of the archive.
+
+For bulk creation, set the JVM property `-Ddicompdf.maxOriginalBytes=BYTES` to limit the combined size of originals before snapshotting and decoding. This optional ceiling preserves existing large-archive workflows. Allow additional scratch space for previews, compression and signing. File progress reports counts without source filenames.

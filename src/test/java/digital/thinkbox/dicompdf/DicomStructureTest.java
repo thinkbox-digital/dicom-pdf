@@ -74,7 +74,9 @@ class DicomStructureTest {
         data.remove(Tag.Modality);Path input=temporary.resolve("inputs");Files.createDirectories(input);byte[] original=bytes(data);Files.write(input.resolve("image.dcm"),original);
         Path pdf=temporary.resolve("archive.pdf");var manifest=DicomPdf.create(input,pdf);var originals=Map.of(manifest.images().getFirst().attachment(),original);
         assertEquals("PASS",DicomValidation.capture(manifest.images(),originals).images().getFirst().status());assertEquals(2,DicomValidation.capture(manifest.images(),originals).schemaVersion());
-        assertEquals("FAIL",DicomValidation.captureLegacy(manifest.images(),originals).images().getFirst().status());assertEquals(1,DicomValidation.captureLegacy(manifest.images(),originals).schemaVersion());
+        var legacy = DicomValidation.capture(manifest.images(), originals, 1, null);
+        assertEquals("FAIL", legacy.images().getFirst().status());
+        assertEquals(1, legacy.schemaVersion());
         var verified=PackageTools.verify(pdf,input,null);assertEquals("PASS",verified.sourceBytes().status());assertEquals("PASS",verified.metadataAccuracy().status());assertEquals("PASS",verified.dicomStructure().status(),verified.dicomStructure().details().toString());
         data.setBytes(Tag.PixelData,VR.OB,new byte[2]);Files.write(input.resolve("image.dcm"),bytes(data));Path invalid=temporary.resolve("invalid.pdf");DicomPdf.create(input,invalid);
         var retained=PackageTools.verify(invalid,input,null);assertEquals("PASS",retained.sourceBytes().status());assertEquals("PASS",retained.metadataAccuracy().status());assertEquals("FAIL",retained.dicomStructure().status());

@@ -50,9 +50,7 @@ public final class DesktopSigningMain {
                 Manifest manifest=ArchiveSecurity.create(root,Path.of(required(options,"--output")),"archival-master",
                         new ArchiveSecurity.Options(identity,CertificatePolicy.untrusted(now),validator,ArchiveSecurity.Protection.CMS_AND_PDF,Clock.systemUTC()),
                         options.containsKey("--import-provenance")?ImportProvenance.read(Path.of(options.get("--import-provenance"))):null,Main.c2paOption(options),Main.creationProgress(err));
-                long displayed=manifest.images().stream().filter(i->i.status().equals("rendered")).count();
-                out.printf("Created %s: %d supplied and embedded; %d displayed; %d rejected for display.%n",options.get("--output"),manifest.images().size(),displayed,manifest.images().size()-displayed);
-                for(var image:manifest.images())if(!image.status().equals("rendered"))err.println("REJECTED FOR DISPLAY "+image.sourcePath()+": "+image.reason());
+                Main.printCreationSummary(manifest,out,err);
                 out.println("Manifest and PDF signed. Certificate trust is assessed separately; no trusted timestamp was requested.");
                 if(Main.c2paOption(options))out.println("C2PA export credentials embedded using the configured certificate; C2PA trust is assessed separately.");
             }

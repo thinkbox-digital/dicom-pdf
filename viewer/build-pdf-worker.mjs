@@ -1,10 +1,12 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import {build} from 'esbuild';
+import {useSparsePdfRanges} from './build-sparse-worker.mjs';
 
 // PDF.js 4.10.38 exposes only an eager getAttachments(). Keep its own parser,
 // xref, range retries and stream filters and add a small, viewer-private API.
 // Exact anchors make a PDF.js upgrade fail at build time if its internals change.
-export function selectivePdfAttachments(viewerDirectory) {
+export async function buildPdfWorker(viewerDirectory,outfile) {
   const workerPath=path.join(viewerDirectory,'node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs');
   function insertBefore(source,anchor,code) {
     const at=source.indexOf(anchor);
@@ -12,26 +14,23 @@ export function selectivePdfAttachments(viewerDirectory) {
       throw new Error('PDF.js attachment API changed. Update the selective attachment adapter.');
     return source.slice(0,at)+code+source.slice(at);
   }
-  return {name:'selective-pdf-attachments',setup(build){
-    build.onLoad({filter:/pdf\.worker\.mjs$/},async({path:filename})=>{
-      if(filename!==workerPath)return;
-      let source='import {readNativeFlate} from "./pdf-attachment-stream.mjs";\n'+await fs.readFile(filename,'utf8');
-      source=insertBefore(source,'            dict.set(key, this.getObj(cipherTransform));\n',
-        '            if (dict.has(key)) dict.dicomDuplicateKeys = true;\n');
-      source=insertBefore(source,'        info("(while reading XRef): " + e);\n',
-        '        this.dicomInvalidXRef = true;\n');
-      const inspections=await Promise.all(['pdf-security-inspection.js','pdf-archival-inspection.js']
-        .map(name=>fs.readFile(path.join(viewerDirectory,name),'utf8')));
-      source=insertBefore(source,'class WorkerMessageHandler {\n',inspections.join('\n')+`
+  let source='import {readNativeFlate} from "./pdf-attachment-stream.mjs";\n'+await fs.readFile(workerPath,'utf8');
+  source=insertBefore(source,'            dict.set(key, this.getObj(cipherTransform));\n',
+    '            if (dict.has(key)) dict.dicomDuplicateKeys = true;\n');
+  source=insertBefore(source,'        info("(while reading XRef): " + e);\n',
+    '        this.dicomInvalidXRef = true;\n');
+  const inspections=await Promise.all(['pdf-security-inspection.js','pdf-archival-inspection.js']
+    .map(name=>fs.readFile(path.join(viewerDirectory,name),'utf8')));
+  source=insertBefore(source,'class WorkerMessageHandler {\n',inspections.join('\n')+`
 const inspectDicomArchival = makeDicomArchivalInspector({BaseStream, Dict, Name, Ref, MissingDataException, Stream, XRef});
 `);
-      source=insertBefore(source,'  get attachments() {\n',`  get dicomSecurityFacts() {
+  source=insertBefore(source,'  get attachments() {\n',`  get dicomSecurityFacts() {
     const facts = inspectDicomSecurity(this.xref, this._catDict);
     if (facts.files) delete facts.files.credentialRef;
     return facts;
   }
 `);
-      source=insertBefore(source,'  get attachments() {\n',`  get dicomAttachmentSpecs() {
+  source=insertBefore(source,'  get attachments() {\n',`  get dicomAttachmentSpecs() {
     const names = this._catDict.get("Names");
     const files = new Map();
     if (names instanceof Dict && names.has("EmbeddedFiles")) {
@@ -60,7 +59,7 @@ const inspectDicomArchival = makeDicomArchivalInspector({BaseStream, Dict, Name,
     return stream;
   }
 `);
-      source=insertBefore(source,'    handler.on("GetAttachments", function (data) {\n',`    handler.on("DicomAttachmentIndex", () => pdfManager.ensureCatalog("dicomAttachmentIndex"));
+  source=insertBefore(source,'    handler.on("GetAttachments", function (data) {\n',`    handler.on("DicomAttachmentIndex", () => pdfManager.ensureCatalog("dicomAttachmentIndex"));
     handler.on("DicomSecurityFacts", () => pdfManager.ensureCatalog("dicomSecurityFacts"));
     handler.on("DicomArchivalRevisions", ({ ends, hasCredentials }) =>
       inspectDicomArchival(pdfManager.pdfDocument.xref, ends, inspectDicomSecurity, dicomCredentialFiles, hasCredentials));
@@ -101,7 +100,16 @@ const inspectDicomArchival = makeDicomArchivalInspector({BaseStream, Dict, Name,
       return bytes.slice();
     }
 `);
-      return {contents:source,loader:'js',resolveDir:viewerDirectory};
-    });
-  }};
+  source=useSparsePdfRanges(source);
+  // Supply the adapted source directly so dependency symlinks cannot bypass it.
+  const result=await build({
+    absWorkingDir:viewerDirectory,
+    stdin:{contents:source,resolveDir:viewerDirectory,sourcefile:path.relative(viewerDirectory,workerPath)},
+    outfile,bundle:true,format:'esm',metafile:true,legalComments:'inline'
+  });
+  for(const artifact of Object.values(result.metafile.outputs)){
+    if(artifact.imports.some(dependency=>dependency.external&&dependency.kind==='import-statement'))
+      throw new Error('The offline PDF worker has an unpackaged dependency.');
+  }
+  return result.metafile;
 }

@@ -199,6 +199,7 @@
     -fx-border-color: transparent transparent #dbe3ed transparent;
 }
 .selected-metadata-title { -fx-font-size: 23px; -fx-font-weight: bold; }
+.selected-metadata-copy { -fx-min-height: 36px; -fx-font-size: 17px; }
 .selected-metadata-close {
     -fx-min-width: 36px;
     -fx-min-height: 36px;
@@ -211,12 +212,14 @@
     -fx-font-size: 26px;
 }
 .selected-metadata-fields { -fx-padding: 16px 24px; }
-.selected-metadata-term {
+.selected-metadata-term, .selected-metadata-term > .report-text {
     -fx-font-size: 17px;
     -fx-font-weight: 600;
-    -fx-text-fill: #74869d;
 }
-.selected-metadata-value { -fx-font-size: 20px; -fx-text-fill: #344c69; }
+.selected-metadata-term.label { -fx-text-fill: #74869d; }
+.selected-metadata-term > .report-text { -fx-fill: #74869d; }
+.selected-metadata-value > .report-text { -fx-font-size: 20px; -fx-fill: #344c69; }
+.report-selection { -fx-fill: #b8d7ff; -fx-stroke: transparent; }
 
 /* The archive report follows the extension's spacing, colors, and hierarchy. */
 .security-report {
@@ -249,21 +252,20 @@
     -fx-border-radius: 10px;
 }
 .security-card { -fx-padding: 14px 16px; }
-.security-report .security-text { -fx-fill: #26364a; }
-.security-report .security-title > .security-text { -fx-font-size: 23px; -fx-font-weight: bold; }
-.security-report .security-heading > .security-text { -fx-font-weight: bold; }
-.security-report .security-filename > .security-text { -fx-font-size: 17px; -fx-fill: #64748b; }
+.security-report .report-text { -fx-fill: #26364a; }
+.security-report .security-title > .report-text { -fx-font-size: 23px; -fx-font-weight: bold; }
+.security-report .security-heading > .report-text { -fx-font-weight: bold; }
+.security-report .security-filename > .report-text { -fx-font-size: 17px; -fx-fill: #64748b; }
 .security-report .security-message { -fx-line-spacing: 3px; }
-.security-report .security-message > .security-text { -fx-fill: #526278; }
-.security-report .security-message:error > .security-text { -fx-fill: #991b1b; }
+.security-report .security-message > .report-text { -fx-fill: #526278; }
+.security-report .security-message:error > .report-text { -fx-fill: #991b1b; }
 .security-report .security-count { -fx-text-fill: #64748b; -fx-font-size: 17px; }
 .security-report .security-field-label { -fx-font-weight: bold; }
-.security-report .security-term > .security-text { -fx-fill: #74869d; -fx-font-size: 17px; -fx-font-weight: bold; }
-.security-report .security-value > .security-text { -fx-fill: #344c69; -fx-font-size: 20px; }
+.security-report .security-term > .report-text { -fx-fill: #74869d; -fx-font-size: 17px; -fx-font-weight: bold; }
+.security-report .security-value > .report-text { -fx-fill: #344c69; -fx-font-size: 20px; }
 .security-report .security-value, .security-report .security-detail { -fx-line-spacing: 3px; }
 .security-report .security-detail { -fx-padding: 0 14px 12px 30px; }
-.security-report .security-detail > .security-text { -fx-fill: #526278; }
-.security-selection { -fx-fill: #b8d7ff; -fx-stroke: transparent; }
+.security-report .security-detail > .report-text { -fx-fill: #526278; }
 .security-report .button {
     -fx-min-height: 36px;
     -fx-text-fill: #375777;

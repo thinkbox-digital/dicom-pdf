@@ -13,6 +13,13 @@ extension to browse images and reports.
 - [Save original files](#save-original-files)
 - [Solve common problems](#solve-common-problems)
 
+
+The standalone and unified browser viewers use the same DICOM profile rules
+and selective PDF worker. The packaged reader exposes a versioned interface
+for opening local files, applying reference zoom and choosing the offline
+certificate policy. The extension's build inventory records the source
+revision and the SHA-256 of each packaged file.
+
 ## Desktop creator and validator
 
 You need Java 21 and a graphical desktop. Download the JARs from the
@@ -221,6 +228,8 @@ extensions. Choose **All files** for a DICOM file with a different name or no
 extension. On Linux, Open and Save use the desktop portal when available.
 
 An open DICOM file has the normal image controls and **Selected file metadata…**.
+Drag across metadata text to select it, then press Ctrl+C (Command+C on macOS).
+Use **Copy all** to copy every displayed field.
 The PDF reference and archive security controls appear when you open an archive.
 
 **Data** shows exam details and series cards, with an exam picker for multiple
@@ -269,7 +278,7 @@ CA checkbox controls the public timestamp CA sources used in verification.
    the PDF and its first image open. PDFs opened elsewhere use normal browser
    handling; this extension does not register as the browser's PDF handler.
 
-The packaged extension is `target/dicom-pdf-chrome-0.92.0.zip`. After updating,
+The packaged extension is `target/dicom-pdf-chrome-0.97.0.zip`. After updating,
 click **Reload** on the extension page and open a new viewer tab. Opening a local
 PDF through the toolbar may require **Enable local PDF access** and Chrome's
 file-URL access setting.
@@ -311,7 +320,9 @@ unchanged supplied file. Choose a scope under **Save → Originals ZIP**.
 Drag a pane divider to resize it. Double-click the divider to restore its default
 width. When a pane is collapsed, click **›** at the upper-left edge of the
 viewing area to reopen **Data**, or **‹** at the upper-right edge to reopen
-**Metadata**. Narrow windows start with Metadata collapsed.
+**Metadata**. Narrow windows start with Metadata collapsed. The Metadata pane
+scrolls as one list, and expanded section headings stay visible while their
+contents scroll.
 
 ### Adjust the image
 

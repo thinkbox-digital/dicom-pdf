@@ -21,6 +21,7 @@ export function createArchiveVerificationPanel({document:doc=document,getArchive
   const certificateUrl=$('archive-trust-url'),urlForm=$('archive-trust-url-form'),
     urlLoad=$('archive-trust-url-load'),urlAccess=$('archive-trust-url-access'),online=$('archive-trust-online');
   const timestampSources=createTimestampSourceLoader();
+  let networkAllowed=true;
   let result=null,revision=0,running=false,trustRefreshPending=false,lastProgress=0,shownSecurity=null;
   let sessionTrust={roots:[],certificates:[]},selectionPending=false,shownAnchors=null,securityCache=null,destroyed=false;
   function row(label,value,target=fields){const term=doc.createElement('dt'),description=doc.createElement('dd');term.textContent=label;description.textContent=value;target.append(term,description);}
@@ -166,7 +167,7 @@ export function createArchiveVerificationPanel({document:doc=document,getArchive
     }),'Reading CA certificates…');
   }
   function loadSigningCa(allowSite=false){
-    if(selectionPending)return;
+    if(!networkAllowed||selectionPending)return;
     urlAccess.hidden=true;
     let url;
     try{url=signingCertificateUrl(certificateUrl.value);}
@@ -200,7 +201,7 @@ export function createArchiveVerificationPanel({document:doc=document,getArchive
     status.textContent=recheck?'Rechecking certificate trust…':'Checking embedded file checksums and available manifest signature…';
     const cache=securityCache??={pdf:current.pdf};
     const {roots,origin}=sessionTrust;
-    const onlineEnabled=online.checked;
+    const onlineEnabled=networkAllowed&&online.checked;
     try{
       const pdfSecurity=current.pdf&&current.blob?{
         sessionRoots:roots,signerCertificateOrigin:origin,
@@ -209,7 +210,7 @@ export function createArchiveVerificationPanel({document:doc=document,getArchive
           if(!input.discoveryError)cache.input=input;
           return input;
         },
-        loadTimestampSources:()=>onlineEnabled?timestampSources():[],
+        loadTimestampSources:()=>timestampSources(onlineEnabled),
         readRevisions:async(ends,hasCredentials)=>{
           const key=`${hasCredentials}:${ends.join(',')}`;
           if(cache.revisions?.key===key)return cache.revisions.value;
@@ -294,7 +295,16 @@ export function createArchiveVerificationPanel({document:doc=document,getArchive
   urlAccess.addEventListener('click',allowCertificateSite);
   certificateUrl.addEventListener('input',hideCertificateAccess);
   online.addEventListener('change',restartWithTrust);
-  return {reset,refresh,run,reject,destroy(){
+  function requireOffline(){
+    networkAllowed=false;
+    urlForm.hidden=true;
+    online.checked=false;
+    online.disabled=true;
+    online.closest('label').hidden=true;
+    const help=doc.querySelector('.archive-trust-help');
+    help.textContent=help.textContent.replace(' or an approved HTTPS site','');
+  }
+  return {reset,refresh,run,reject,requireOffline,destroy(){
     destroyed=true;reset();verifier.destroy();
     name.removeEventListener('click',show);close.removeEventListener('click',hide);save.removeEventListener('click',download);
     choose.removeEventListener('click',openPicker);clear.removeEventListener('click',clearTrust);picker.removeEventListener('change',chooseTrust);

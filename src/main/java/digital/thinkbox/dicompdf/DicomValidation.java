@@ -1,34 +1,48 @@
 package digital.thinkbox.dicompdf;
 
+import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonObject;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.*;
 import org.dcm4che3.data.*;
 import org.dcm4che3.io.*;
+import org.dcm4che3.util.TagUtils;
 
 /** Explicitly scoped DICOM 2026d input checks; preservation never rewrites a failing source. */
 final class DicomValidation {
     private DicomValidation() {}
     static final String EDITION = "2026d";
+    private static final int SCHEMA_VERSION = 2, RULES_VERSION = 2;
+    private static final Gson JSON = new GsonBuilder().serializeNulls().setPrettyPrinting().disableHtmlEscaping().create();
     private static final String FILE_SPEC = "PS3.10 7.1/Table 7.1-1", VALUE_SPEC = "PS3.5 6.2/6.4/9.1";
     private static final Set<String> IMAGE_CLASSES = imageClasses();
     private static final int MAX_ELEMENTS = 200_000, MAX_DEPTH = 64;
     record Issue(String severity, String code, String path, String message, String specification) {}
     record Image(String attachment, String sourcePath, String sha256, String sopInstanceUID, String status, List<Issue> issues) {}
-    record Inventory(int schemaVersion, String standardEdition, boolean fullIodValidation, List<String> checked,
+    record Inventory(int schemaVersion, Integer rulesVersion, String standardEdition, boolean fullIodValidation, List<String> checked,
                      List<String> notAssessed, List<Image> images) {}
+    private record FunctionalGroup(int tag, String privateCreator) {}
     private record RawMeta(VR vr, int offset, int length) {}
 
     static Inventory capture(List<Manifest.Image> images, Map<String,?> originals) throws Exception {
-        return capture(images,originals,false);
+        return capture(images, originals, SCHEMA_VERSION, RULES_VERSION);
     }
-    static Inventory captureLegacy(List<Manifest.Image> images,Map<String,?> originals)throws Exception{return capture(images,originals,true);}
-    private static Inventory capture(List<Manifest.Image> images,Map<String,?> originals,boolean legacy)throws Exception{
+    static Inventory capture(List<Manifest.Image> images, Map<String,?> originals, int schemaVersion,
+                             Integer rulesVersion) throws Exception {
+        if (schemaVersion != 1 && schemaVersion != SCHEMA_VERSION)
+            throw new IOException("Unsupported DICOM input-check inventory version");
+        if (rulesVersion != null && (schemaVersion == 1 || rulesVersion != RULES_VERSION))
+            throw new IOException("Unsupported DICOM input-check rules version");
+        boolean legacy = schemaVersion == 1;
         List<Image> result = new ArrayList<>();
-        for (var image : images) result.add(inspect(image.attachment(), image.sourcePath(), originals.get(image.attachment()),legacy));
-        return new Inventory(legacy?1:2, EDITION, false,
+        for (var image : images) {
+            result.add(inspect(image.attachment(), image.sourcePath(), originals.get(image.attachment()),
+                    legacy, rulesVersion != null));
+        }
+        return new Inventory(schemaVersion, rulesVersion, EDITION, false,
                 List.of("Part 10 prefix, file-meta encoding/required attributes/group length and identities",
                         "Common Patient/General Study/General Series mandatory attributes for recognized composite image classes",
                         "SOP/Study/Series and supplied nested UID lexical syntax; selected VR/VM and numeric value constraints",
@@ -38,15 +52,19 @@ final class DicomValidation {
                         "All VR syntax/VM constraints, private dictionaries and semantic UID registration",
                         "Compressed codestream conformance, clinical correctness, calibration and de-identification"), List.copyOf(result));
     }
-    static byte[] bytes(Inventory inventory) throws IOException {
-        byte[] bytes = new GsonBuilder().serializeNulls().setPrettyPrinting().disableHtmlEscaping().create()
-                .toJson(inventory).getBytes(StandardCharsets.UTF_8);
-        return bytes;
+    static JsonObject json(Inventory inventory) {
+        var report = JSON.toJsonTree(inventory).getAsJsonObject();
+        if (inventory.rulesVersion() == null) report.remove("rulesVersion");
+        return report;
+    }
+    static byte[] bytes(Inventory inventory) {
+        return JSON.toJson(json(inventory)).getBytes(StandardCharsets.UTF_8);
     }
     static Image inspect(String attachment, String sourcePath, Object content) throws Exception {
-        return inspect(attachment,sourcePath,content,false);
+        return inspect(attachment, sourcePath, content, false, true);
     }
-    private static Image inspect(String attachment,String sourcePath,Object content,boolean legacy)throws Exception{
+    private static Image inspect(String attachment, String sourcePath, Object content, boolean legacy,
+                                 boolean comparePrivateCreators) throws Exception {
         var source=SourceContent.of(content);
         if (source == null) throw new IOException("Original bytes unavailable for DICOM validation: " + attachment);
         String hash = source.digest().sha256();
@@ -85,7 +103,7 @@ final class DicomValidation {
                     "Common image module requirements are not assessed for this non-image or unrecognized SOP class", "PS3.3/PS3.4");
             int[] count = {0}; walk(meta,"fileMeta",issues,0,count); walk(data,"dataset",issues,0,count);
             if (IMAGE_CLASSES.contains(sop) || data.contains(Tag.Rows) || data.contains(Tag.Columns)) imagePixel(data,pixelOwners.getOrDefault(data,Set.of()),issues,legacy);
-            functionalGroups(data,issues);
+            functionalGroups(data, issues, comparePrivateCreators);
         } catch (Exception e) {
             issue(issues,"ERROR","DATASET_PARSE_FAILURE","dataset",e.getMessage()==null?e.getClass().getSimpleName():e.getMessage(),"PS3.5 7/PS3.10 7.2");
         }
@@ -263,7 +281,7 @@ final class DicomValidation {
             if (!Double.isFinite(a+b+dot)||Math.abs(a-1)>0.0001||Math.abs(b-1)>0.0001||Math.abs(dot)>0.0001) issue(issues,"ERROR","INVALID_ORIENTATION","dataset/"+tag(Tag.ImageOrientationPatient),"Direction-cosine vectors must be orthogonal unit vectors","PS3.3 C.7.6.2.1.1");
         }
     }
-    private static void functionalGroups(Attributes attrs,List<Issue> issues) {
+    private static void functionalGroups(Attributes attrs, List<Issue> issues, boolean comparePrivateCreators) {
         String spec="PS3.3 C.7.6.16.1.1/C.7.6.16.1.2";
         Sequence shared=attrs.getSequence(Tag.SharedFunctionalGroupsSequence), per=attrs.getSequence(Tag.PerFrameFunctionalGroupsSequence);
         if (shared!=null || per!=null) {
@@ -273,20 +291,36 @@ final class DicomValidation {
         long frames=1;
         if (attrs.contains(Tag.NumberOfFrames)) try {frames=Long.parseLong(attrs.getString(Tag.NumberOfFrames));if(frames<1)throw new NumberFormatException();}catch(RuntimeException e){issue(issues,"ERROR","INVALID_NUMBER_OF_FRAMES","dataset/"+tag(Tag.NumberOfFrames),"Number of Frames must be a positive integer",spec);frames=-1;}
         if (per!=null && per.size()!=frames) issue(issues,"ERROR","PER_FRAME_FUNCTIONAL_GROUP_COUNT","dataset/"+tag(Tag.PerFrameFunctionalGroupsSequence),"Per-frame Item count must equal Number of Frames",spec);
-        Set<Integer> sharedTags=new HashSet<>();
+        Set<FunctionalGroup> sharedGroups = new HashSet<>();
         if (shared!=null) for (Attributes item:shared) for (int tag:item.tags()) {
-            sharedTags.add(tag);checkFunctionalGroup(item,tag,"dataset/"+tag(Tag.SharedFunctionalGroupsSequence)+"[1]",issues,spec);
+            var group = functionalGroup(item, tag, comparePrivateCreators);
+            if (group != null) sharedGroups.add(group);
+            checkFunctionalGroup(item, tag, "dataset/" + tag(Tag.SharedFunctionalGroupsSequence) + "[1]", issues, spec);
         }
         if (per!=null) for (int i=0;i<per.size();i++) {
             Attributes item=per.get(i);String path="dataset/"+tag(Tag.PerFrameFunctionalGroupsSequence)+"["+(i+1)+"]";
             for(int tag:item.tags()) {
-                if(sharedTags.contains(tag))issue(issues,"ERROR","SHARED_PER_FRAME_GROUP_OVERLAP",path+"/"+tag(tag),"The same functional group cannot occur in both Shared and Per-Frame Functional Groups",spec);
+                if (sharedGroups.contains(functionalGroup(item, tag, comparePrivateCreators)))
+                    issue(issues, "ERROR", "SHARED_PER_FRAME_GROUP_OVERLAP", path + "/" + tag(tag),
+                            "The same functional group cannot occur in both Shared and Per-Frame Functional Groups", spec);
                 checkFunctionalGroup(item,tag,path,issues,spec);
             }
         }
     }
+    private static FunctionalGroup functionalGroup(Attributes item, int tag, boolean comparePrivateCreators) {
+        if (!comparePrivateCreators) return new FunctionalGroup(tag, null);
+        if (!isFunctionalGroupElement(tag) || item.getVR(tag) != VR.SQ) return null;
+        if (!TagUtils.isPrivateGroup(tag)) return new FunctionalGroup(tag, null);
+        // PS3.5 7.8.1 identifies a private element by group, creator, and element offset.
+        String creator = item.privateCreatorOf(tag);
+        if (creator == null || creator.isEmpty()) return null;
+        return new FunctionalGroup(tag & 0xffff00ff, creator);
+    }
+    private static boolean isFunctionalGroupElement(int tag) {
+        return !TagUtils.isGroupLength(tag) && (!TagUtils.isPrivateGroup(tag) || TagUtils.elementNumber(tag) >= 0x1000);
+    }
     private static void checkFunctionalGroup(Attributes attrs,int tag,String parent,List<Issue> issues,String spec) {
-        if ((tag&0xffff)==0 || (tag>>>16&1)!=0 && (tag&0xffff)<0x1000) return;
+        if (!isFunctionalGroupElement(tag)) return;
         if (attrs.getVR(tag)!=VR.SQ) issue(issues,"ERROR","FUNCTIONAL_GROUP_NOT_SEQUENCE",parent+"/"+tag(tag),"A functional group must be represented by a Sequence",spec);
         else {
             Sequence sequence=attrs.getSequence(tag);

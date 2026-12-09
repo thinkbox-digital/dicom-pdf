@@ -43,6 +43,7 @@ class DesktopActivityTest {
         var summary=new ByteArrayOutputStream();
         assertEquals(0,Main.run(new String[]{"create","--input",input.toString(),"--output",output.toString(),"--c2pa","off"},new PrintStream(summary),progress),messages.toString());
         String text=messages.toString();
+        assertFalse(text.contains("image.dcm"),text);
         assertTrue(text.contains("Prepared file 1/1"),text);assertTrue(text.contains("Writing reference page and embedding original 1/1"),text);
         assertTrue(text.contains("Verifying every embedded original"),text);assertTrue(text.contains("Archive creation completed."),text);
         assertTrue(summary.toString().contains("1 supplied and embedded; 1 displayed; 0 rejected for display."));assertTrue(Files.exists(output));

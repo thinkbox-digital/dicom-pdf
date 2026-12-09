@@ -43,8 +43,11 @@ test('automatic timestamp sources are fixed, cached per tab and skipped offline'
   assert.deepEqual(await load(),[]);
   assert.deepEqual(requested,[]);
   online=true;
+  assert.deepEqual(await load(false),[]);
+  assert.deepEqual(requested,[]);
   const [first,shared]=await Promise.all([load(),load()]);
   assert.equal(first,shared);
+  assert.deepEqual(await load(false),[]);
   assert.equal(requested.length,2);
   assert.equal(first.filter(source=>source.bytes).length,1);
   assert.equal(first.find(source=>source.error).name,'DigiCert public timestamp CA');
@@ -56,6 +59,8 @@ test('automatic timestamp sources are fixed, cached per tab and skipped offline'
 test('offline fallback is limited to the pinned DigiCert timestamp CA',async()=>{
   const backup=new Uint8Array(Buffer.from(digicertTimestampFallback(),'base64'));
   const load=createTimestampSourceLoader({online:()=>false,read:assert.fail,fallback:backup});
+  const localOnly=createTimestampSourceLoader({online:()=>true,read:assert.fail,fallback:backup});
+  assert.deepEqual(await localOnly(false),await load());
   const [source,...rest]=await load();
   assert.equal(source.name,'DigiCert public timestamp CA (bundled)');
   assert.equal(source.bundled,true);

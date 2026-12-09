@@ -995,7 +995,13 @@ public final class DesktopViewer extends Application {
         };
         var close = styled(button("×", dismiss), "selected-metadata-close");
         close.setAccessibleText("Close selected file metadata");
-        var header = row("selected-metadata-header", title, close);
+        var copyAll = styled(button("Copy all", () -> {
+            var text = new StringJoiner("\n");
+            values.forEach((key, value) -> text.add(key + ": " + Objects.toString(value, "Not supplied")));
+            DesktopViewerReportText.copyText(text.toString());
+        }), "selected-metadata-copy");
+        copyAll.setAccessibleText("Copy all metadata");
+        var header = row("selected-metadata-header", title, copyAll, close);
 
         var fields = styled(new VBox(12), "selected-metadata-fields");
         var referenceActions = selectedReferenceActions(source, dismiss);
@@ -1005,17 +1011,8 @@ public final class DesktopViewer extends Application {
             fields.getChildren().add(section);
         }
         values.forEach((key, value) -> {
-            var term = styled(new Label(key.toUpperCase(java.util.Locale.ROOT)), "selected-metadata-term");
-            term.setWrapText(true);
-            var description = styled(new Label(java.util.Objects.toString(value, "Not supplied")), "selected-metadata-value");
-            description.setWrapText(true);
-            description.setMaxWidth(Double.MAX_VALUE);
-            var copy = item("Copy value", () -> {
-                var clipboard = new javafx.scene.input.ClipboardContent();
-                clipboard.putString(description.getText());
-                javafx.scene.input.Clipboard.getSystemClipboard().setContent(clipboard);
-            });
-            description.setContextMenu(new ContextMenu(copy));
+            var term = new DesktopViewerReportText(key.toUpperCase(java.util.Locale.ROOT), "selected-metadata-term");
+            var description = new DesktopViewerReportText(Objects.toString(value, "Not supplied"), "selected-metadata-value");
             fields.getChildren().add(new VBox(4, term, description));
         });
 
@@ -1030,9 +1027,26 @@ public final class DesktopViewer extends Application {
         card.maxHeightProperty().bind(metadataBackdrop.heightProperty().multiply(.85));
         card.setPrefSize(820, 740);
         metadataBackdrop.getChildren().setAll(card);
-        var focusOrder = new ArrayList<Node>(List.of(close, scrolling));
+
+        var selection = new DesktopViewerReportText.Selection(card, fields);
+        var copySelection = item("Copy", selection::copy);
+        var copyValue = new MenuItem("Copy value");
+        var context = new ContextMenu(copySelection, copyValue);
+        fields.setOnContextMenuRequested(event -> {
+            String value = event.getTarget() instanceof DesktopViewerReportText text
+                    && text.getStyleClass().contains("selected-metadata-value") ? text.value() : null;
+            copySelection.setVisible(selection.hasSelection());
+            copyValue.setVisible(value != null);
+            if (value != null) copyValue.setOnAction(action -> DesktopViewerReportText.copyText(value));
+            if (copySelection.isVisible() || copyValue.isVisible()) {
+                context.show(fields, event.getScreenX(), event.getScreenY());
+                event.consume();
+            }
+        });
+
+        var focusOrder = new ArrayList<Node>(List.of(close, copyAll, scrolling));
         focusOrder.addAll(referenceActions);
-        metadataBackdrop.setOnKeyPressed(event -> {
+        card.addEventFilter(KeyEvent.KEY_PRESSED, event -> {
             switch (event.getCode()) {
                 case ESCAPE -> close.fire();
                 case TAB -> {
@@ -1042,6 +1056,8 @@ public final class DesktopViewer extends Application {
                 }
                 default -> {
                     if (!event.isShortcutDown()) return;
+                    if (event.getCode() == KeyCode.A) selection.selectAll();
+                    else if (event.getCode() == KeyCode.C) selection.copy();
                 }
             }
             event.consume();

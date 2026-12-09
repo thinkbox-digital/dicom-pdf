@@ -24,6 +24,8 @@ final class DesktopProcess {
         String compressionProperty=org.apache.pdfbox.filter.Filter.SYSPROP_DEFLATELEVEL;
         String compression=System.getProperty(compressionProperty);
         if(compression!=null)result.add("-D"+compressionProperty+"="+compression);
+        String limit=System.getProperty(PackageLimits.ORIGINAL_BYTES_PROPERTY);
+        if(limit!=null)result.add("-D"+PackageLimits.ORIGINAL_BYTES_PROPERTY+"="+limit);
         if(scratch!=null)result.add("-Djava.io.tmpdir="+scratch);
         if(stagedInputs!=null)result.add("-D"+DicomPdf.STAGED_INPUTS_PROPERTY+"="+stagedInputs);
         result.addAll(List.of("-cp",System.getProperty("java.class.path"),main));

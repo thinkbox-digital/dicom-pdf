@@ -1,3 +1,4 @@
+export {readerHost} from '../app.js';
 import {loadPdfBytes,beginInputRequest,isInputRequestCurrent} from '../app.js';
 import {openInitialPdf} from './initial-pdf.mjs';
 
@@ -48,6 +49,6 @@ if(handoff!==null||legacySource){
   history.replaceState(null,'',launchUrl.href);
 }
 
-void openInitialPdf({beginInputRequest,isInputRequestCurrent,loadPdfBytes,mime,chromeApi,handoff,legacySource,
+if (window.parent === window) void openInitialPdf({beginInputRequest,isInputRequestCurrent,loadPdfBytes,mime,chromeApi,handoff,legacySource,
   onMessage:message,onLocalAccessAction:showLocalAccessAction,onRoute:route=>{document.body.dataset.openingRoute=route;}})
   .finally(()=>{startupPending=false;});

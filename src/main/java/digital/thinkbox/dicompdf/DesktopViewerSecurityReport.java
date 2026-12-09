@@ -24,7 +24,6 @@ import javafx.animation.KeyFrame;
 import javafx.animation.Timeline;
 import javafx.application.Platform;
 import javafx.concurrent.Task;
-import javafx.geometry.Bounds;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
 import javafx.scene.Parent;
@@ -38,8 +37,6 @@ import javafx.scene.control.ScrollPane;
 import javafx.scene.control.TextField;
 import javafx.scene.control.TextInputControl;
 import javafx.scene.control.ToggleButton;
-import javafx.scene.input.MouseButton;
-import javafx.scene.input.MouseEvent;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.HBox;
@@ -241,9 +238,7 @@ final class DesktopViewerSecurityReport extends StackPane {
     private Map<String, String> shownFiles = Map.of(), shownDeclarations = Map.of();
     private List<DesktopViewerReportData.Row> shownFindings = List.of();
     private Set<X509Certificate> shownCertificates = Set.of();
-    private List<DesktopViewerReportText> selection = List.of();
-    private int anchorBlock, anchorOffset;
-    private boolean selectingText;
+    private final DesktopViewerReportText.Selection textSelection = new DesktopViewerReportText.Selection(this, panel);
     private final Timeline progressUpdates = new Timeline(new KeyFrame(Duration.millis(100), event -> refreshProgress()));
     private final BiFunction<String, String, Path> destination;
     private final Supplier<List<Path>> chooseCertificates;
@@ -288,14 +283,11 @@ final class DesktopViewerSecurityReport extends StackPane {
         files.put("Manifest signature", "Verification pending");
         files.put("Acquisition authenticity", "Not established");
         progressUpdates.setCycleCount(Timeline.INDEFINITE);
-        addEventFilter(MouseEvent.MOUSE_PRESSED, this::startSelection);
-        addEventFilter(MouseEvent.MOUSE_DRAGGED, this::extendSelection);
-        addEventFilter(MouseEvent.MOUSE_RELEASED, event -> selectingText = false);
         var copy = new MenuItem("Copy");
         copy.setOnAction(event -> copySelection());
         var context = new ContextMenu(copy);
         setOnContextMenuRequested(event -> {
-            if (!selectedText().isEmpty() && !(event.getTarget() instanceof TextInputControl)) {
+            if (textSelection.hasSelection() && !(event.getTarget() instanceof TextInputControl)) {
                 context.show(panel, event.getScreenX(), event.getScreenY());
                 event.consume();
             }
@@ -461,93 +453,13 @@ final class DesktopViewerSecurityReport extends StackPane {
     }
 
     boolean copySelection() {
-        if (getScene().getFocusOwner() instanceof TextInputControl) return false;
-        String selected = selectedText();
-        if (selected.isEmpty()) return false;
-        var clipboard = new javafx.scene.input.ClipboardContent();
-        clipboard.putString(selected);
-        return javafx.scene.input.Clipboard.getSystemClipboard().setContent(clipboard);
+        return !(getScene().getFocusOwner() instanceof TextInputControl) && textSelection.copy();
     }
 
     boolean selectReportText() {
         if (getScene().getFocusOwner() instanceof TextInputControl) return false;
-        clearSelection();
-        var blocks = new java.util.ArrayList<DesktopViewerReportText>();
-        collectText(panel, blocks);
-        selection = blocks;
-        for (var text : selection) text.setSelection(0, text.value().length());
+        textSelection.selectAll();
         return true;
-    }
-
-    private String selectedText() {
-        return String.join("\n", selection.stream().map(DesktopViewerReportText::selectedText)
-                .filter(text -> !text.isEmpty()).toList());
-    }
-
-    private void startSelection(MouseEvent event) {
-        if (event.getButton() != MouseButton.PRIMARY) return;
-        clearSelection();
-        if (!(event.getTarget() instanceof DesktopViewerReportText text)) return;
-        var blocks = new java.util.ArrayList<DesktopViewerReportText>();
-        collectText(panel, blocks);
-        anchorBlock = blocks.indexOf(text);
-        if (anchorBlock < 0) return;
-        selection = blocks;
-        anchorOffset = text.position(event.getSceneX(), event.getSceneY());
-        selectingText = true;
-        text.requestFocus();
-        if (event.getClickCount() == 2) {
-            var words = java.text.BreakIterator.getWordInstance();
-            words.setText(text.value());
-            int start = words.preceding(Math.min(anchorOffset + 1, text.value().length()));
-            int end = words.following(anchorOffset);
-            if (start >= 0 && end >= start) {
-                text.setSelection(start, end);
-                selectingText = false;
-            }
-        }
-        event.consume();
-    }
-
-    private static void collectText(Node node, List<DesktopViewerReportText> blocks) {
-        if (!node.isVisible()) return;
-        if (node instanceof DesktopViewerReportText text) blocks.add(text);
-        else if (node instanceof ScrollPane scroll) collectText(scroll.getContent(), blocks);
-        else if (node instanceof Parent parent && !(node instanceof Control))
-            for (Node child : parent.getChildrenUnmodifiable()) collectText(child, blocks);
-    }
-
-    private void extendSelection(MouseEvent event) {
-        if (!selectingText || !event.isPrimaryButtonDown()) return;
-        double x = event.getSceneX(), y = event.getSceneY();
-        int block = anchorBlock;
-        double distance = Double.POSITIVE_INFINITY;
-        for (int i = 0; i < selection.size(); i++) {
-            var text = selection.get(i);
-            Bounds bounds = text.localToScene(text.getLayoutBounds());
-            double separation = Math.max(0, Math.max(bounds.getMinY() - y, y - bounds.getMaxY()));
-            if (separation < distance) {
-                block = i;
-                distance = separation;
-            }
-        }
-        var target = selection.get(block);
-        int offset = target.position(x, y);
-        int first = Math.min(anchorBlock, block), last = Math.max(anchorBlock, block);
-        for (int i = 0; i < selection.size(); i++) {
-            var text = selection.get(i);
-            if (i < first || i > last) text.setSelection(0, 0);
-            else if (anchorBlock == block) text.setSelection(anchorOffset, offset);
-            else text.setSelection(i == first ? (i == anchorBlock ? anchorOffset : offset) : 0,
-                    i == last ? (i == anchorBlock ? anchorOffset : offset) : text.value().length());
-        }
-        event.consume();
-    }
-
-    private void clearSelection() {
-        for (var text : selection) text.setSelection(0, 0);
-        selection = List.of();
-        selectingText = false;
     }
 
     void close() {
@@ -681,7 +593,7 @@ final class DesktopViewerSecurityReport extends StackPane {
         certificateText.pseudoClassStateChanged(javafx.css.PseudoClass.getPseudoClass("error"), certificateError);
         var findings = report == null ? List.<DesktopViewerReportData.Row>of() : report.pdfSecurity();
         if (!shownFiles.equals(files) || !shownDeclarations.equals(declarations) || !shownFindings.equals(findings)
-                || !shownCertificates.equals(trust.certificates)) clearSelection();
+                || !shownCertificates.equals(trust.certificates)) textSelection.clear();
         if (!shownFiles.equals(files)) {
             terms(fileRows, files);
             shownFiles = Map.copyOf(files);

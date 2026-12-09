@@ -54,9 +54,9 @@ export async function fetchCaBytes(url,{fetcher=fetch}={}){
 export function createTimestampSourceLoader({read=fetchCaBytes,online=()=>navigator.onLine,clock=Date.now,
   fallback=typeof DICOM_DIGICERT_TIMESTAMP_FALLBACK==='string'?Uint8Array.from(atob(DICOM_DIGICERT_TIMESTAMP_FALLBACK),value=>value.charCodeAt(0)):undefined}={}){
   let pending,refreshAt=0;
-  return async function load(){
+  return async function load(allowNetwork=true){
+    if(!allowNetwork||!online())return fallback?[{...timestampSources[0],name:'DigiCert public timestamp CA (bundled)',bytes:fallback,bundled:true}]:[];
     if(pending&&clock()<refreshAt)return pending;
-    if(!online())return fallback?[{...timestampSources[0],name:'DigiCert public timestamp CA (bundled)',bytes:fallback,bundled:true}]:[];
     refreshAt=Infinity;
     pending=Promise.all(timestampSources.map(async source=>{
       const backup=source.sha256===digicertTimestampFingerprint?fallback:undefined;

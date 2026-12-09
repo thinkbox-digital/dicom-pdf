@@ -43,8 +43,9 @@ Extension UI, image rendering, selected-file metadata, original
 export, bundle and ZIP output.
 
 - [Extension viewer entry point](../viewer/app.js) · `openSelected` <!-- locate: async function openSelected( -->
-- [Extension viewer template](../viewer/extension/viewer.html) · selected-file metadata control <!-- locate: id="selectedMetadata" -->
-- [Extension build](../viewer/build.mjs) <!-- locate: import  -->
+- [Extension viewer template](../viewer/extension/viewer.html) · selected-file metadata control <!-- locate: id="show-metadata" -->
+- [Extension build](../viewer/build.mjs) · `buildExtension` call <!-- locate: await buildExtension( -->
+- [Extension PDF worker build](../viewer/build-pdf-worker.mjs) · `buildPdfWorker` <!-- locate: async function buildPdfWorker( -->
 - [Extension verification](../scripts/check_extension.py) <!-- locate: def main( -->
 
 ## Archive security and verification

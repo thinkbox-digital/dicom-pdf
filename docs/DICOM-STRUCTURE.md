@@ -59,12 +59,14 @@ invalid DICOM can pass preservation checks while structural checks FAIL.
 failure is not silently treated as invalid export cryptography or dropped to
 make signing succeed.
 
-The existing dicom-validation.json is now schemaVersion=2. It corrects two rules:
-Secondary Capture Modality is Type 3 under the SC Equipment override, and a
-present Pixel Data Provider URL is not automatically treated as missing native
-Pixel Data. Version 1 inventories are recomputed with the original rules, so old
-stored evidence is not retrospectively rewritten or falsely flagged as tampered.
-The original inventory remains a documented subset, not full IOD validation.
+The `dicom-validation.json` schema remains at version 2. It accounts for the
+optional Modality in Secondary Capture and accepts a supplied Pixel Data Provider
+URL in the pixel presence check. `rulesVersion: 2` identifies the functional-group
+overlap rule that uses the group number, private creator and element offset for
+private sequences. Private creator reservations are excluded from the overlap
+check. Verification uses the original rules for inventories without a rules
+version, including those with schema version 1. The inventory covers a documented
+subset of IOD requirements. [DICOM PS3.5 §7.8.1](https://dicom.nema.org/medical/dicom/current/output/chtml/part05/sect_7.8.html#sect_7.8.1)
 
 In the viewer, expand **Selected file metadata**. **Stored structural checks**,
 **Pixel structure check**, byte counts and findings come from the verified hashed

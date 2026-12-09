@@ -23,6 +23,7 @@ import { drawViewingOverlays } from './viewing-copy.mjs';
 import { fileActionIcon } from './file-icons.mjs';
 import { attachmentKind, renderAttachmentPreview } from './attachment-preview.mjs';
 import { metadataCsv } from './metadata-export.mjs';
+import {classifyDicomManifest} from './dicom-profile.mjs';
 import {createArchiveVerificationPanel} from './archive-verification-panel.mjs';
 import {localPdfRange} from './pdf-blob-range.mjs';
 import {openPdfAttachments,attachmentBytes,recordedAttachmentDigest} from './pdf-attachments.mjs';
@@ -345,6 +346,43 @@ function details(entry,{force=false}={}) {
     term.textContent = key; description.textContent = value == null ? 'Not supplied' : String(value);
     fields.append(term, description);
   }
+}
+function renderSelectedReferences(entry, dialog) {
+  const section = $('selected-references'), actions = $('selected-reference-actions');
+  actions.replaceChildren();
+  const references = entry && Array.isArray(manifest?.references) ? manifest.references : [];
+  const linked = new Set(), documentGeneration = generation;
+  for (const reference of references) {
+    if (reference?.status !== 'resolved' || reference.sourceAttachment !== entry.attachment
+      || !Array.isArray(reference.resolvedAttachments) || reference.resolvedAttachments.length !== 1) continue;
+    const [name] = reference.resolvedAttachments;
+    const index = sourceIndexByName.get(name), target = entries[index];
+    if (linked.has(name) || !isDataIndex(index) || !attachment(name)?.embedded || ['image','pdf'].includes(sourceViewKind(index))) continue;
+    linked.add(name);
+    const count = Number(target.fields?.NumberOfFrames);
+    const frameCount = Number.isSafeInteger(count) && count > 0 ? count : 1;
+    const requestedFrame = reference.frames?.[0];
+    const frame = Number.isSafeInteger(requestedFrame) ? Math.min(frameCount, Math.max(1, requestedFrame)) : 1;
+    const path = target.sourcePath || name, filename = path.split(/[\\/]/).pop() || name;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = `Open ${filename}${frame > 1 ? ` · Frame ${frame}` : ''}`;
+    button.title = path;
+    button.addEventListener('click', async () => {
+      const selection = selectedGeneration;
+      dialog.close();
+      try {
+        if (pdfMode || previewVisible) await showMode('image',{reopenContent:false});
+        if (documentGeneration !== generation || selection !== selectedGeneration) return;
+        $('image-list').value = String(index);
+        await openSelected(frame);
+      } catch (error) {
+        if (documentGeneration === generation) fail(error);
+      }
+    });
+    actions.append(button);
+  }
+  section.hidden = !actions.childElementCount;
 }
 function originalChecksumLabel(verified){
   return verified?'SHA-256 verified':'No recorded SHA-256';
@@ -899,7 +937,9 @@ async function renderPdfPage() {
   if (renderGeneration !== pageGeneration || documentGeneration !== generation || !pdfMode) return;
   const available = Math.max(200, $('pdf-view').clientWidth - 40);
   const natural = page.getViewport({scale:1});
-  const scale = Math.min(2, available/natural.width), viewport = page.getViewport({scale});
+  const fitted = Math.min(2, available/natural.width);
+  const scale = referenceScale(fitted,natural);
+  const viewport = page.getViewport({scale});
   const canvas = $('pdf-canvas'); canvas.width = Math.ceil(viewport.width); canvas.height = Math.ceil(viewport.height);
   canvas.style.width = `${viewport.width}px`; canvas.style.height = `${viewport.height}px`;
   pageRender = page.render({canvasContext:canvas.getContext('2d'),viewport});
@@ -938,7 +978,7 @@ async function showMode(mode,{reopenContent=true}={}) {
   }
   else {
     ++pageGeneration; if (pageRender) pageRender.cancel(); engine.resize(true,true);
-    if (isDataIndex(mappedIndex) && mappedIndex !== selectedSourceIndex()) {
+    if (reopenContent && isDataIndex(mappedIndex) && mappedIndex !== selectedSourceIndex()) {
       $('image-list').value = String(mappedIndex); await openSelected();
     } else if(reopenContent&&deferredPdfSource!==null){
       const index=deferredPdfSource;deferredPdfSource=null;
@@ -1276,6 +1316,22 @@ async function resetDocument({name,fallback=null}) {
   return thisGeneration;
 }
 
+let referenceScale = fitted=>fitted;
+export const readerHost = {
+  version: 1,
+  open(file) {
+    return loadPdfBytes(file,{name:file.name}).catch(error=>status(error.message));
+  },
+  async close() {
+    beginInputRequest();
+    await resetDocument({name:'No PDF open'});
+  },
+  configure({scaleReference,offline}) {
+    if (scaleReference) referenceScale = scaleReference;
+    if (offline) archiveVerification.requireOffline();
+  },
+};
+
 /** Shared PDF input for the viewer's picker, drop target and explicit toolbar launch. */
 export async function loadPdfBytes(data,options={}){
   const request=options.inputToken??beginInputRequest();if(!isInputRequestCurrent(request))return false;
@@ -1344,15 +1400,11 @@ async function readPdfInput(data, {name = 'DICOM PDF', nativeFallback: fallback 
     archiveVerification.reject('INVALID_MANIFEST_JSON');throw new Error('DICOM manifest cannot be read as supported UTF-8 JSON.');
   }
   // Other PDF packages may also use the generic name manifest.json.
-  const dicom = ['dicom-2d-intraoral','dicom-images'].includes(parsed?.profile)
-    || (parsed?.schemaVersion === 1 && typeof parsed.creator === 'string' && parsed.creator.startsWith('dicom-pdf'))
-    || !!attachment('dicom-xmp.rng');
-  if (!dicom) return rejectOrdinaryPdf(fallback);
-  if (![1,2].includes(parsed.schemaVersion) || !Array.isArray(parsed.images)) throw new Error('Unsupported dicom manifest version or image inventory.');
+  const profile = classifyDicomManifest(parsed,Boolean(attachment('dicom-xmp.rng')));
+  if (!profile) return rejectOrdinaryPdf(fallback);
+  if (profile.issue) throw new Error(profile.issue);
   manifestVersion = parsed.schemaVersion;
   if (manifestVersion === 2) {
-    if (!(parsed.profile === 'dicom-2d-intraoral' && parsed.profileVersion === '0.2.0') && !(parsed.profile === 'dicom-images' && ['0.3.0','0.4.0'].includes(parsed.profileVersion))) throw new Error('Unsupported DICOM profile version.');
-    if (!['archival-master', 'deidentified-copy'].includes(parsed.sourceRole)) throw new Error('Unknown source role.');
     const profileLabel = `${parsed.profile === 'dicom-images' ? 'DICOM image' : 'intraoral'} profile ${parsed.profileVersion}`;
     $('package-role').textContent = parsed.sourceRole === 'deidentified-copy'
       ? `De-identified copy (caller supplied) · ${profileLabel}`
@@ -1620,7 +1672,9 @@ $('export-csv-cancel')?.addEventListener('click',()=>{$('metadata-export-dialog'
 $('metadata-export-dialog')?.addEventListener('close',()=>{++exportGeneration;});
 $('show-metadata')?.addEventListener('click',()=>{
   details(detailEntry,{force:true});
-  const dialog=$('metadata-section');dialog.showModal();
+  const dialog=$('metadata-section');
+  renderSelectedReferences(detailEntry, dialog);
+  dialog.showModal();
   dialog.querySelector('.selected-metadata-content').scrollTop=0;
 });
 $('close-metadata')?.addEventListener('click',()=>$('metadata-section').close());

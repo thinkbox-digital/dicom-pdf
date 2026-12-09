@@ -14,6 +14,15 @@ public final class Main {
         if (exit != 0) System.exit(exit);
     }
 
+    static void printCreationSummary(Manifest manifest, PrintStream out, PrintStream err) {
+        long displayed = manifest.images().stream().filter(image -> image.status().equals("rendered")).count();
+        out.printf("Created archive: %d supplied and embedded; %d displayed; %d rejected for display.%n",
+                manifest.images().size(), displayed, manifest.images().size() - displayed);
+        for (var image : manifest.images()) {
+            if (!image.status().equals("rendered"))
+                err.println("REJECTED FOR DISPLAY " + image.attachment() + " (see the archive inventory for details)");
+        }
+    }
     static void applyCompressionDefault() {
         System.getProperties().putIfAbsent(org.apache.pdfbox.filter.Filter.SYSPROP_DEFLATELEVEL, "1");
     }
@@ -52,9 +61,7 @@ public final class Main {
                                 new ArchiveSecurity.Options(identity,security.policy,security.verapdf,security.protection,java.time.Clock.systemUTC(),security.timestampClient()),importReceipt,c2pa,progress);
                         }
                     }else manifest=DicomPdf.create(input,Path.of(require(options,"--output")),options.getOrDefault("--source-role","archival-master"),PackageLimits.ATTACHMENTS,PackageLimits.DOCUMENT,bytes->{},importReceipt,c2pa,true,progress);
-                    long rendered = manifest.images().stream().filter(i -> i.status().equals("rendered")).count();
-                    out.printf("Created %s: %d supplied and embedded; %d displayed; %d rejected for display.%n", options.get("--output"), manifest.images().size(), rendered, manifest.images().size() - rendered);
-                    for (var image : manifest.images()) if (!image.status().equals("rendered")) err.println("REJECTED FOR DISPLAY " + image.sourcePath() + ": " + image.reason());
+                    printCreationSummary(manifest,out,err);
                     out.println("Inspect the package for per-file inventory and known missing/ambiguous references.");
                     if(c2pa)out.println("C2PA export credentials embedded. Signer trust requires separate verification; without a certificate, a new local identity is generated for this archive and its private key is discarded.");
                     progress.accept("Archive creation completed.");

@@ -386,11 +386,11 @@ public final class PackageTools {
 
     private static Check checkDicomValidation(Package pack, Map<String,?> originals, List<String> problems) throws Exception {
         Manifest.Image[] images = JSON.fromJson(pack.images, Manifest.Image[].class);
-        var stored = JsonParser.parseString(new String(payload(pack.requireFile("dicom-validation.json")), StandardCharsets.UTF_8));
-        int version=stored.getAsJsonObject().get("schemaVersion").getAsInt();
-        if(version!=1&&version!=2)throw new IOException("Unsupported DICOM input-check inventory version");
-        var expected=version==1?DicomValidation.captureLegacy(Arrays.asList(images),originals):DicomValidation.capture(Arrays.asList(images),originals);
-        if (!JSON.toJsonTree(expected).equals(stored)) problems.add("DICOM input-check inventory differs from independently reparsed source bytes");
+        var stored = JsonParser.parseString(new String(payload(pack.requireFile("dicom-validation.json")), StandardCharsets.UTF_8)).getAsJsonObject();
+        int schemaVersion = stored.get("schemaVersion").getAsInt();
+        Integer rulesVersion = stored.has("rulesVersion") ? stored.get("rulesVersion").getAsInt() : null;
+        var expected = DicomValidation.capture(Arrays.asList(images), originals, schemaVersion, rulesVersion);
+        if (!DicomValidation.json(expected).equals(stored)) problems.add("DICOM input-check inventory differs from independently reparsed source bytes");
         List<String> details = new ArrayList<>();
         details.add("DICOM 2026d documented subset only; full SOP-class IOD/conditional conformance is not established. Source validity does not change preservation exit status.");
         for (var image : expected.images()) if (!image.status().equals("PASS")) {

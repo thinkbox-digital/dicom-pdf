@@ -89,6 +89,33 @@ class DicomValidationTest {
         per.get(1).newSequence(Tag.PixelValueTransformationSequence,1).add(new Attributes(transform));assertTrue(has(inspect(encode(attrs)),"SHARED_PER_FRAME_GROUP_OVERLAP"));
         per.remove(1);assertTrue(has(inspect(encode(attrs)),"PER_FRAME_FUNCTIONAL_GROUP_COUNT"));
     }
+    @Test void privateFunctionalGroupOverlapUsesTheCreatorAndElementOffset() throws Exception {
+        var attrs = valid();
+        attrs.setInt(Tag.NumberOfFrames, VR.IS, 1);
+        attrs.setInt(Tag.InstanceNumber, VR.IS, 1);
+        attrs.setString(Tag.ContentDate, VR.DA, "20260101");
+        attrs.setString(Tag.ContentTime, VR.TM, "120000");
+        var shared = new Attributes();
+        shared.setString(0x00210010, VR.LO, "SYNTHETIC SHARED");
+        shared.newSequence(0x002110fe, 1).add(new Attributes());
+        attrs.newSequence(Tag.SharedFunctionalGroupsSequence, 1).add(shared);
+        var frame = new Attributes();
+        frame.setString(0x00210010, VR.LO, "SYNTHETIC FRAME");
+        frame.newSequence(0x002110fe, 1).add(new Attributes());
+        attrs.newSequence(Tag.PerFrameFunctionalGroupsSequence, 1).add(frame);
+        var distinct = inspect(encode(attrs));
+        assertEquals("PASS", distinct.status(), distinct.issues().toString());
+
+        frame.setString(0x00210011, VR.LO, "SYNTHETIC SHARED");
+        frame.newSequence(0x002111fd, 1).add(new Attributes());
+        assertEquals("PASS", inspect(encode(attrs)).status());
+
+        frame.newSequence(0x002111fe, 1).add(new Attributes());
+        var overlap = inspect(encode(attrs)).issues();
+        assertEquals(1, overlap.size(), overlap.toString());
+        assertEquals("SHARED_PER_FRAME_GROUP_OVERLAP", overlap.getFirst().code());
+        assertEquals("dataset/(5200,9230)[1]/(0021,11FE)", overlap.getFirst().path());
+    }
     @Test void derivationGroupsMayContainMultipleItemsAndDirectoryDoesNotNeedSopCommon()throws Exception {
         var attrs=valid();attrs.setInt(Tag.NumberOfFrames,VR.IS,1);attrs.setInt(Tag.InstanceNumber,VR.IS,1);attrs.setString(Tag.ContentDate,VR.DA,"20260101");attrs.setString(Tag.ContentTime,VR.TM,"120000");
         var shared=new Attributes();var derived=shared.newSequence(Tag.DerivationImageSequence,2);derived.add(new Attributes());derived.add(new Attributes());attrs.newSequence(Tag.SharedFunctionalGroupsSequence,1).add(shared);
@@ -106,6 +133,7 @@ class DicomValidationTest {
             var file=doc.getDocumentCatalog().getNames().getEmbeddedFiles().getNames().get("dicom-validation.json");
             var inventory=JsonParser.parseString(new String(file.getEmbeddedFileUnicode().toByteArray(),StandardCharsets.UTF_8)).getAsJsonObject();
             assertFalse(inventory.get("fullIodValidation").getAsBoolean());assertEquals("2026d",inventory.get("standardEdition").getAsString());assertEquals(2,inventory.getAsJsonArray("images").size());
+            assertEquals(2, inventory.get("rulesVersion").getAsInt());
         }
     }
     private static int find(byte[] bytes,byte[] pattern) {outer:for(int i=0;i<=bytes.length-pattern.length;i++){for(int j=0;j<pattern.length;j++)if(bytes[i+j]!=pattern[j])continue outer;return i;}return -1;}
