@@ -173,12 +173,7 @@ def ct_case(context,location,path,report):
         page.locator('#toggle-overlays').click();expect(page.locator('#image-overlays')).not_to_be_visible()
         expect(page.locator('#toggle-overlays')).to_have_attribute('aria-pressed','false')
         second=order[order.index(middle)+1];select_source(page,second,entries[second]);expect(page.locator('#image-overlays')).not_to_be_visible()
-        page.locator('#show-pdf').click();expect(page.locator('#image-overlays')).not_to_be_visible()
-        expect(page.locator('#page-number')).to_have_value(str(entries[second]['referencePage']))
-        page.locator('#show-image').click();expect(page.locator('#image-overlays')).not_to_be_visible()
         page.locator('#toggle-overlays').click();assert_context(page,entries[second],order.index(second),len(order),markers=expected_markers(entries[second]['fields']['ImageOrientationPatient']))
-        page.locator('#show-pdf').click();expect(page.locator('#image-overlays')).not_to_be_visible()
-        page.locator('#show-image').click();expect(page.locator('#image-overlays')).to_be_visible()
         # A single-frame stack plus Info must retain the requested wide one-row controls.
         assert page.locator('#controls').evaluate("element=>{const children=[...element.children].filter(child=>child.getClientRects().length&&!child.closest('[hidden]'));const centers=children.map(child=>{const r=child.getBoundingClientRect();return r.y+r.height/2;});return Math.max(...centers)-Math.min(...centers)<2;}"),'Info forces a second wide control row'
         select_source(page,middle,entry);page.evaluate('__scrollProbe.begin()')
@@ -189,7 +184,7 @@ def ct_case(context,location,path,report):
         expect(page.locator('#image-list')).to_have_value(str(middle));assert_context(page,entry,order.index(middle),len(order),markers=expected)
         download_selected(page,entry,reader.attachments[entry['attachment']][0],report/'ct-original.dcm')
         return {'status':'PASS','case':'ct-pdf','images':len(order),'sourceCountsAndWhitelistedHeading':True,
-            **changes,'infoPersistsAcrossSourcesAndModes':True,'wideToolbarOneRow':True,'originalsByteIdentical':1,'wheel':performance}
+            **changes,'infoPersistsAcrossSources':True,'wideToolbarOneRow':True,'originalsByteIdentical':1,'wheel':performance}
     finally:page.close()
 
 

@@ -21,6 +21,9 @@ metadata and signing. Maven writes test reports to `target/app/surefire-reports/
 and `target/pdf-security/surefire-reports/`.
 The PDF/A conformance tests require a veraPDF CLI. Enable them with
 `mvn test -Ddicompdf.test.verapdf=/path/to/verapdf`.
+The timestamp tests start a local server and need loopback socket access. On
+Linux, use `env -u DISPLAY -u WAYLAND_DISPLAY python3 scripts/check_desktop_distribution.py --verapdf "$VERAPDF"`
+to run the packaged JAR checks without a graphical display.
 
 ## Chrome extension
 
@@ -38,8 +41,8 @@ from Chrome's PDF viewer.
 
 The Chromium check uses the same Java 21 and Maven setup to convert checked-in
 synthetic DICOM fixtures to PDFs under `target/`. It checks rotation, pan, zoom
-and reset in the unpacked extension, along with the PDF
-reference tab, byte-exact recovery and the WebGL-unavailable message.
+and reset in the unpacked extension, along with byte-exact recovery and the
+WebGL-unavailable message.
 
 Run the viewer build in a disposable checkout if you want to keep your working
 copy's extension version. The build advances the extension's minor version.

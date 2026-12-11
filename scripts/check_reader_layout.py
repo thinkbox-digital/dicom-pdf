@@ -13,7 +13,6 @@ import traceback
 from playwright.sync_api import expect, sync_playwright
 
 from check_extension import extension_identity, launch, manifest_for
-from check_pane_inventory import original_context
 from convert_archives import fingerprint
 from sample_inventory import work_path
 
@@ -56,24 +55,18 @@ def source_state(page, entry, index):
 
 
 def check_tracking(page, entries, indices):
+    expect(page.get_by_role('tab', name='PDF reference')).to_have_count(0)
     for index in indices:
         entry=entries[index]
         page.locator('#image-list').select_option(str(index));source_state(page,entry,index)
-        original_context(page,entry)
-        page.locator('#show-pdf').click()
-        expect(page.locator('#pdf-view')).to_be_visible()
-        expect(page.locator('#page-number')).to_have_value(str(entry['referencePage']))
-        expect(page.locator('#image-list')).to_have_value(str(index))
-        expect(page.locator('#selected-source')).to_have_text(entry['sourcePath'])
-        page.locator('#show-image').click();source_state(page,entry,index)
-    # Changing the PDF reference itself must update the DICOM source on return.
-    index=indices[0];entry=entries[index]
-    page.locator('#show-pdf').click()
-    page.locator('#page-number').fill(str(entry['referencePage']))
-    page.locator('#page-number').press('Enter')
-    expect(page.locator('#image-list')).to_have_value(str(index))
-    page.locator('#show-image').click();source_state(page,entry,index)
-    return {'selectedSourceChecks':len(indices)+1,'pdfReferenceChecks':len(indices)+1,
+        page.locator('#show-metadata').click()
+        fields = page.locator('#metadata-fields')
+        for name, value in [('Source file', entry['sourcePath']), ('SHA-256', entry['sha256']),
+                            ('PDF reference page', str(entry['referencePage']))]:
+            field = fields.get_by_text(name, exact=True).and_(fields.locator('dt'))
+            expect(field.locator('xpath=following-sibling::dd[1]')).to_have_text(value)
+        page.locator('#close-metadata').click();source_state(page,entry,index)
+    return {'selectedSourceChecks':len(indices),'selectedMetadataChecks':len(indices),
         'sourceIds':[f'source-{index:03d}' for index in indices], 'status':'PASS'}
 
 
@@ -120,7 +113,6 @@ def check_width(page,width,entry,index):
         assert geometry['controlRows']==1,'Wide controls and scroll hint are forced onto multiple rows'
     expect(page.locator('#files-section')).not_to_be_visible()
     expect(page.locator('#download-manifest')).not_to_be_visible()
-    expect(page.locator('#metadata-section > summary')).to_have_text('Selected file metadata')
     geometry['usableControls']=usable_controls(page)
     source_state(page,entry,index)
     geometry['detailsOverlayClosedForUse']=overlay_closed

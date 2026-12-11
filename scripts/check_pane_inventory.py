@@ -82,7 +82,7 @@ def original_context(page,entry):
     assert actual.get('PDF reference page')==page_value,'Selected-original PDF page mapping differs'
 
 
-def source_selected(page,entries,index,kind,pdf_package):
+def source_selected(page,entries,index,kind):
     entry=entries[index]
     page.locator('#image-list').select_option(str(index))
     expect(page.locator('#image-list')).to_have_value(str(index))
@@ -99,16 +99,6 @@ def source_selected(page,entries,index,kind,pdf_package):
         else:
             expect(page.locator('#attachment-content pre')).to_be_visible(timeout=30000)
     original_context(page,entry)
-    if pdf_package and entry.get('referencePage'):
-        page.locator('#show-pdf').click()
-        expect(page.locator('#page-number')).to_have_value(str(entry['referencePage']))
-        expect(page.locator('#image-list')).to_have_value(str(index))
-        page.locator('#show-image').click()
-        page.locator('#image-list').select_option(str(index))
-        if kind=='dicom-image':
-            expect(page.locator('#viewport')).to_have_attribute('data-loaded-attachment',entry['attachment'])
-        else:
-            expect(page.locator('#attachment-view')).to_be_visible(timeout=30000)
 
 
 def download_selected(page,entry,content,destination):
@@ -215,7 +205,7 @@ def wheel_mapping(page,entries,kinds,data_indices):
     if len(images)<2:
         return {'checked':False}
     order=physical_order(entries,images);start=order[len(order)//2]
-    source_selected(page,entries,start,kinds[start],False)
+    source_selected(page,entries,start,kinds[start])
     box=page.locator('#viewport').bounding_box();page.mouse.move(box['x']+box['width']/2,box['y']+box['height']/2)
     target=order[min(len(order)-1,order.index(start)+1)]
     if target==start:
@@ -231,7 +221,7 @@ def wheel_mapping(page,entries,kinds,data_indices):
     return {'checked':True,'startingGlobalIndex':start,'adjacentGlobalIndex':target,'reverseReturnsToOriginal':True}
 
 
-def run_case(page,label,entries,contents,generated,report,pdf_package):
+def run_case(page,label,entries,contents,generated,report):
     kinds=[data_kind(entry,contents[entry['attachment']]) for entry in entries]
     data_indices,others=pane_membership(page,entries,kinds,generated)
     if label=='ct':
@@ -239,7 +229,7 @@ def run_case(page,label,entries,contents,generated,report,pdf_package):
     checked=[]
     samples=list(dict.fromkeys([*data_indices[:2],*data_indices[-2:]]))
     for index in samples:
-        source_selected(page,entries,index,kinds[index],pdf_package)
+        source_selected(page,entries,index,kinds[index])
         download_selected(page,entries[index],contents[entries[index]['attachment']],report/f'data-{index:03}.original')
         checked.append(index)
     mapping=wheel_mapping(page,entries,kinds,data_indices)
@@ -302,7 +292,7 @@ def main():
                     for entry in entries:
                         assert sha(contents[entry['attachment']])==entry['sha256'],'Test input bytes differ from source inventory'
                     expect(page.locator('#image-list option')).to_have_count(sum(bool(data_kind(entry,contents[entry['attachment']])) for entry in entries),timeout=60000)
-                    result['cases'].append(run_case(page,label,entries,contents,generated,destination,not label.startswith('direct-')))
+                    result['cases'].append(run_case(page,label,entries,contents,generated,destination))
                 except Exception as error:
                     result['cases'].append({'case':label,'status':'FAIL','errorType':type(error).__name__,
                         'checks':[{'function':frame.name,'line':frame.lineno} for frame in traceback.extract_tb(error.__traceback__) if frame.filename.endswith('check_pane_inventory.py')]})

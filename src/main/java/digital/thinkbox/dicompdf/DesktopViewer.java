@@ -61,6 +61,9 @@ public final class DesktopViewer extends Application {
     private record Study(String date, String description, String area, String facility, List<Series> series) {
         @Override public String toString() { return date.isBlank() ? description : date + " · " + area; }
     }
+    private record ArchiveStudy(String uid, String patientId, String date, String description) {
+        @Override public String toString() { return uid + " · " + date + " · " + description + " · " + patientId; }
+    }
 
     private final java.util.concurrent.ExecutorService reader = Executors.newSingleThreadExecutor(
             Thread.ofPlatform().name("dicom-viewer-reader").factory());
@@ -88,18 +91,19 @@ public final class DesktopViewer extends Application {
     private final Button metadataButton = new Button("Selected file metadata…");
     private final Button restoreData = new Button("›"), restoreDetails = new Button("‹");
     private final TabPane modes = new TabPane();
-    private final Tab imageTab = new Tab("DICOM image"), pdfTab = new Tab("PDF reference"), specialTab = new Tab();
+    private final Tab imageTab = new Tab("DICOM image"), specialTab = new Tab();
     private final Label sourceName = styled(new Label(), "source-name");
     private final Tab sourceNameTab = new Tab();
     private final VBox supporting = new VBox(5);
     private final Label supportingCount = styled(new Label("0"), "file-count");
     private final TitledPane supportingFiles = fileDisclosure("Other supplied files", supporting, supportingCount);
+    private final Label archiveDeclarations = detailText(""), archiveStudyCount = detailText(""), archiveStudyFields = detailText("");
+    private final ComboBox<ArchiveStudy> archiveStudyPicker = new ComboBox<>();
+    private final Label archiveZipImport = detailText("");
     private final Label inventory = new Label("Open a PDF to inspect its supplied files.");
+    private final Button recoveryInventory = button("Recovery inventory…", this::showRecoveryInventory);
     private final Button referenceDetails = button("Reference details…", this::showReferenceDetails);
     private final VBox archiveDetails = new VBox();
-    private final Label pageCount = new Label("of 0");
-    private final Spinner<Integer> pageNumber = new Spinner<>(1, 1, 1);
-    private final ImageView reference = new ImageView();
     private final StackPane imageArea = new StackPane();
     private final Spinner<Integer> frameNumber = new Spinner<>(1, 1, 1);
     private final Spinner<Double> fps = new Spinner<>(0.1, 60, 10, 1);
@@ -118,13 +122,13 @@ public final class DesktopViewer extends Application {
     private int frame = 1, frames = 1;
     private final AtomicLong openRequest = new AtomicLong();
     private final AtomicLong displayRequest = new AtomicLong();
-    private final AtomicLong pageRequest = new AtomicLong();
     private boolean updatingControls;
     private boolean opening;
     private boolean choosingFile;
     private boolean displayPending;
     private boolean resetOnDisplay;
     private DesktopViewerExport exportDialog;
+    private Alert recoveryDialog;
     private DesktopViewerSecurityReport securityDialog;
     private final DesktopViewerSecurityReport.Trust securityTrust;
     private DesktopViewerSecurityReport.Session archiveSecurity;
@@ -375,7 +379,21 @@ public final class DesktopViewer extends Application {
         metadataButton.setGraphic(new Label("↗"));
         metadataButton.setContentDisplay(ContentDisplay.RIGHT);
         metadataButton.getStyleClass().add("metadata-open");
-        var disclosures = List.of(supportingFiles, disclosure("Inventory", new VBox(8, inventory, referenceDetails)));
+        archiveStudyPicker.setAccessibleText("Study in the archive");
+        archiveStudyPicker.setMinWidth(0);
+        archiveStudyPicker.setMaxWidth(Double.MAX_VALUE);
+        archiveStudyPicker.getSelectionModel().selectedItemProperty().addListener((property, before, selected) -> {
+            managed(archiveStudyFields, selected != null);
+            archiveStudyFields.setText(selected == null ? "" : "Study UID: " + selected.uid()
+                    + "\nPatient ID: " + selected.patientId() + "\nStudy date: " + selected.date()
+                    + "\nStudy description: " + selected.description());
+        });
+        var summary = disclosure("Archive summary", new VBox(10, archiveDeclarations, archiveStudyCount,
+                archiveStudyPicker, archiveStudyFields, archiveZipImport));
+        summary.setId("archive-summary");
+        var inventoryPane = disclosure("Inventory", new VBox(8, inventory, recoveryInventory, referenceDetails));
+        inventoryPane.setId("archive-inventory");
+        var disclosures = List.of(supportingFiles, summary, inventoryPane);
         archiveDetails.getChildren().setAll(disclosures);
         var sections = new VBox(metadataButton, archiveDetails);
         var scroll = styled(new ScrollPane(sections), "metadata-scroll");
@@ -449,24 +467,9 @@ public final class DesktopViewer extends Application {
         play.setOnAction(event -> updateCine());
         fps.valueProperty().addListener(ignored -> updateCine());
         modes.getSelectionModel().selectedItemProperty().addListener((value, before, now) -> {
-            if (now == pdfTab) showPage();
             if (now != imageTab) stopCine();
         });
         stage.focusedProperty().addListener((value, before, focused) -> { if (!focused) stopCine(); });
-
-        pageNumber.setEditable(true);
-        pageNumber.setPrefWidth(92);
-        pageNumber.valueProperty().addListener(ignored -> { if (!updatingControls) showPage(); });
-        reference.setPreserveRatio(true);
-        var pdfPage = new StackPane(reference);
-        var scroll = new ScrollPane(pdfPage);
-        scroll.setFitToWidth(true);
-        reference.fitWidthProperty().bind(scroll.widthProperty().subtract(28));
-        VBox pdf = new VBox(row("reader-heading",
-                button("‹", () -> pageNumber.decrement()), new Label("Page"), pageNumber, pageCount,
-                button("›", () -> pageNumber.increment()), new Label("Summary, inventory and presentation references")), scroll);
-        VBox.setVgrow(scroll, Priority.ALWAYS);
-        pdfTab.setContent(pdf);
     }
 
     private void chooseFile() {
@@ -560,6 +563,7 @@ public final class DesktopViewer extends Application {
 
     private void install(DesktopViewerDocument opened) {
         if (exportDialog != null) exportDialog.close();
+        if (recoveryDialog != null) recoveryDialog.close();
         if (securityDialog != null) securityDialog.close();
         if (archiveSecurity != null) archiveSecurity.cancel();
         archiveSecurity = null;
@@ -569,17 +573,12 @@ public final class DesktopViewer extends Application {
             });
         }
         displayRequest.incrementAndGet();
-        pageRequest.incrementAndGet();
         archiveMode.set(opened.isArchive());
         documentLoaded.set(true);
-        modes.getSelectionModel().select(imageTab);
-        modes.getTabs().setAll(opened.isArchive() ? List.of(imageTab, pdfTab, sourceNameTab) : List.of(imageTab, sourceNameTab));
-        modes.getSelectionModel().select(imageTab);
-        specialTab.setContent(null);
+        showImageTab();
         metadataBackdrop.setVisible(false);
         metadataBackdrop.getChildren().clear();
         root.setMouseTransparent(false);
-        reference.setImage(null);
         if (images.getChildren().size() > 1) images.getChildren().remove(1);
         imageArea.getChildren().setAll(viewport);
         seriesThumbnails.clear();
@@ -600,6 +599,10 @@ public final class DesktopViewer extends Application {
             supporting.getChildren().clear();
             managed(supportingFiles, false);
             managed(referenceDetails, false);
+            archiveStudyPicker.getItems().clear();
+            archiveDeclarations.setText("");
+            archiveStudyCount.setText("");
+            archiveZipImport.setText("");
             inventory.setText("");
         }
         var studies = groups(imageEntries, "StudyInstanceUID").values().stream()
@@ -620,6 +623,7 @@ public final class DesktopViewer extends Application {
 
     private void installArchiveDetails(DesktopViewerDocument opened) {
         profile.setText(opened.profile());
+        installArchiveSummary(opened);
         var otherFiles = opened.entries.stream().filter(image -> !isDicomEntry(image)).toList();
         supportingCount.setText(Integer.toString(otherFiles.size()));
         supporting.getChildren().setAll(otherFiles.stream().map(source -> fileRow(basename(source),
@@ -627,17 +631,73 @@ public final class DesktopViewer extends Application {
                 () -> previewSupporting(source), () -> saveOriginal(source))).toList());
         managed(supportingFiles, !otherFiles.isEmpty());
         var links = opened.references();
-        managed(referenceDetails, !links.isEmpty());
+        managed(referenceDetails, !links.isEmpty() || !opened.duplicateInstanceUIDs().isEmpty());
         var referenceCounts = new TreeMap<String, Integer>();
         links.forEach(link -> referenceCounts.merge(referenceStatus(link), 1, Integer::sum));
         long displayed = opened.entries.stream().filter(image -> "rendered".equals(image.status())).count();
-        var summary = new StringBuilder(opened.entries.size() + " supplied files\n" + opened.embeddedOriginalCount() + " embedded originals\n"
-                + displayed + " PDF previews\n\n" + otherFiles.size() + " other supplied files\n"
-                + links.size() + " explicit references");
+        long embedded = opened.embeddedOriginalCount();
+        long rejected = opened.entries.stream().filter(source -> rejectedForDisplay(opened, source)).count();
+        long unresolved = links.stream().filter(link -> !"resolved".equals(link.status())).count();
+        var summary = new StringBuilder(opened.entries.size() + " supplied files\n" + embedded + " embedded originals\n"
+                + (opened.entries.size() - embedded) + " missing originals\n" + displayed + " PDF previews\n"
+                + rejected + " rejected for display\n\n" + otherFiles.size() + " other supplied files\n"
+                + links.size() + " explicit references · " + unresolved + " unresolved");
         referenceCounts.forEach((state, total) -> summary.append('\n').append(total).append(' ').append(state));
         inventory.setText(summary.toString());
-        pageNumber.setValueFactory(new SpinnerValueFactory.IntegerSpinnerValueFactory(1, opened.pages(), 1));
-        pageCount.setText("of " + opened.pages());
+    }
+
+    private void installArchiveSummary(DesktopViewerDocument opened) {
+        var studies = new java.util.LinkedHashSet<ArchiveStudy>();
+        var uids = new java.util.HashSet<String>();
+        int missing = 0;
+        for (var source : opened.entries) {
+            String uid = field(source, "StudyInstanceUID", null);
+            if (uid == null || uid.isBlank()) {
+                missing++;
+                continue;
+            }
+            uids.add(uid);
+            studies.add(new ArchiveStudy(uid, archiveValue(field(source, "PatientID", null)),
+                    archiveValue(field(source, "StudyDate", null)), archiveValue(field(source, "StudyDescription", null))));
+        }
+        archiveStudyPicker.getItems().setAll(studies);
+        archiveStudyPicker.getSelectionModel().selectFirst();
+        managed(archiveStudyPicker, studies.size() > 1);
+        archiveStudyCount.setText(uids.size() + (uids.size() == 1 ? " study" : " studies")
+                + "\nFiles without a readable Study UID: " + missing);
+        String role = switch (opened.sourceRole()) {
+            case "archival-master" -> "Archival master (caller declaration)";
+            case "deidentified-copy" -> "De-identified copy (caller declaration)";
+            case null -> "Not supplied";
+            default -> archiveValue(opened.sourceRole()) + " (caller declaration)";
+        };
+        String declaration = "DICOM PDF profile: " + opened.profile() + "\nSource role: " + role + "\nDeclared PDF/A: ";
+        archiveDeclarations.setText(declaration + "Reading…");
+        managed(archiveZipImport, opened.hasZipImport());
+        archiveZipImport.setText(opened.hasZipImport() ? "Reading ZIP import receipt…" : "");
+        run(opened::declaredPdfa, pdfa -> {
+            if (document == opened) archiveDeclarations.setText(declaration + archiveValue(pdfa));
+        });
+        if (opened.hasZipImport()) run(() -> {
+            try {
+                var receipt = opened.zipImport();
+                return "ZIP import: " + receipt.name() + "\nContainer bytes: " + receipt.bytes()
+                        + "\nContainer SHA-256: " + receipt.sha256() + "\nPreserved members: " + receipt.members()
+                        + "\nMember root: " + receipt.memberRoot() + "\nZIP container embedded: No";
+            } catch (Exception error) {
+                return "ZIP import receipt unavailable: " + error.getMessage();
+            }
+        }, receipt -> {
+            if (document == opened) archiveZipImport.setText(receipt);
+        });
+    }
+
+    private static String archiveValue(String value) {
+        return value == null || value.isBlank() ? "Not supplied" : value;
+    }
+
+    private static boolean rejectedForDisplay(DesktopViewerDocument archive, Manifest.Image source) {
+        return archive.legacyArchive() ? !"rendered".equals(source.status()) : source.displayRejected();
     }
 
     private static String modalityLabel(String code) {
@@ -674,8 +734,7 @@ public final class DesktopViewer extends Application {
         entry = source;
         interactiveDisplay = "Not checked";
         metadataButton.setDisable(false);
-        modes.getTabs().remove(specialTab);
-        specialTab.setContent(null);
+        showImageTab();
         frame = frames = initialFrame;
         resetOnDisplay = true;
         stopCine();
@@ -684,12 +743,6 @@ public final class DesktopViewer extends Application {
         windows.getItems().setAll(DesktopViewerDocument.INITIAL);
         windows.getSelectionModel().selectFirst();
         updatingControls = false;
-        int referencePage = source.referencePage();
-        boolean hasReference = referencePage >= 1 && referencePage <= document.pages();
-        if (!hasReference || modes.getSelectionModel().getSelectedItem() != pdfTab) {
-            modes.getSelectionModel().select(imageTab);
-        }
-        if (hasReference) pageNumber.getValueFactory().setValue(referencePage);
         showEntry();
     }
 
@@ -840,8 +893,7 @@ public final class DesktopViewer extends Application {
             viewport.message("MR spectroscopy", "See the MR spectroscopy tab.");
         } else {
             shownImage = null;
-            viewport.message("No image available", archiveSecurity == null ? "Use Selected file metadata to inspect this object."
-                    : "Use Selected file metadata or PDF reference to inspect this object.");
+            viewport.message("No image available", "Use Selected file metadata to inspect this object.");
             if (archiveSecurity != null && !isDicomEntry(source)) dialog(basename(source), display.text());
             else {
                 var contents = new TextArea(display.text());
@@ -855,13 +907,17 @@ public final class DesktopViewer extends Application {
         if (archiveSecurity != null) archiveSecurity.start();
     }
 
+    private void showImageTab() {
+        modes.getSelectionModel().select(imageTab);
+        modes.getTabs().remove(specialTab);
+        specialTab.setContent(null);
+    }
+
     private void showSpecial(String title, Node node) {
         specialTab.setText(title);
         specialTab.setContent(node);
         if (!modes.getTabs().contains(specialTab)) modes.getTabs().add(modes.getTabs().indexOf(sourceNameTab), specialTab);
-        if (modes.getSelectionModel().getSelectedItem() != pdfTab) {
-            modes.getSelectionModel().select(specialTab);
-        }
+        modes.getSelectionModel().select(specialTab);
     }
 
     private static Node spectroscopy(DesktopViewerSpecial.Spectrum spectrum) {
@@ -905,19 +961,6 @@ public final class DesktopViewer extends Application {
         for (int i = 0; i < values.length; i += Math.max(1, values.length / 2500))
             series.getData().add(new javafx.scene.chart.XYChart.Data<>(first + i * step, values[i]));
         return series;
-    }
-
-    private void showPage() {
-        var current = document;
-        if (current == null || !current.isArchive() || modes.getSelectionModel().getSelectedItem() != pdfTab) return;
-        long request = pageRequest.incrementAndGet();
-        int page = pageNumber.getValue();
-        run(() -> request == pageRequest.get() ? current.page(page) : null, image -> {
-            if (image != null && request == pageRequest.get() && document == current) {
-                reference.setImage(SwingFXUtils.toFXImage(image, null));
-                archiveSecurity.start();
-            }
-        });
     }
 
     private void adjust() { viewport.adjust(brightness.getValue(), contrast.getValue(), invert.isSelected()); }
@@ -1151,7 +1194,7 @@ public final class DesktopViewer extends Application {
         showDetailsDialog(title, contents);
     }
 
-    private void showDetailsDialog(String title, Node contents) {
+    private Alert showDetailsDialog(String title, Node contents) {
         var alert = new Alert(Alert.AlertType.NONE, "", ButtonType.CLOSE);
         alert.initOwner(stage);
         alert.initModality(javafx.stage.Modality.NONE);
@@ -1163,6 +1206,7 @@ public final class DesktopViewer extends Application {
         alert.setWidth(Math.min(800, stage.getWidth()));
         alert.setHeight(Math.min(540, stage.getHeight()));
         alert.show();
+        return alert;
     }
 
     private <T> void run(Callable<T> job, Consumer<T> complete) {
@@ -1294,12 +1338,61 @@ public final class DesktopViewer extends Application {
                 } finally {
                     updatingControls = false;
                 }
-                modes.getSelectionModel().select(imageTab);
                 select(target, firstFrame);
                 return;
             }
         }
     }
+
+    private void showRecoveryInventory() {
+        var archive = document;
+        if (archive == null || !archive.isArchive()) return;
+        if (recoveryDialog != null && recoveryDialog.isShowing()) return;
+        var files = new ListView<>(javafx.collections.FXCollections.observableArrayList(archive.entries));
+        files.setAccessibleText("Supplied files");
+        files.setCellFactory(view -> new ListCell<>() {
+            @Override protected void updateItem(Manifest.Image source, boolean empty) {
+                super.updateItem(source, empty);
+                setText(empty ? null : source.sourcePath());
+            }
+        });
+        var facts = new TextArea();
+        facts.setAccessibleText("Selected file recovery information");
+        facts.setEditable(false);
+        facts.setWrapText(true);
+        files.getSelectionModel().selectedItemProperty().addListener((property, before, selected) -> {
+            facts.setText(selected == null ? "" : recoveryFacts(archive, selected));
+            facts.positionCaret(0);
+        });
+        files.getSelectionModel().selectFirst();
+        var content = new SplitPane(files, facts);
+        content.setDividerPositions(0.36);
+        recoveryDialog = showDetailsDialog("Recovery inventory", content);
+        recoveryDialog.setOnHidden(event -> recoveryDialog = null);
+    }
+
+    private static String recoveryFacts(DesktopViewerDocument archive, Manifest.Image source) {
+        boolean rendered = "rendered".equals(source.status());
+        boolean embedded = archive.hasOriginal(source);
+        String frame = Objects.toString(source.sourceFrame(), rendered && archive.legacyArchive() ? "1 (legacy)" : "None");
+        var facts = new StringJoiner("\n").add("Source file: " + source.sourcePath())
+                .add("Attachment: " + source.attachment())
+                .add("Supplied: " + yesNo(archive.legacyArchive() || source.supplied()))
+                .add("Embedded: " + yesNo(embedded))
+                .add("PDF preview displayed: " + yesNo(rendered))
+                .add("Rejected for display: " + yesNo(rejectedForDisplay(archive, source)))
+                .add("PDF reference page: " + (source.referencePage() > 0 ? source.referencePage() : "Not supplied"))
+                .add("Source frame: " + frame)
+                .add("SOP Instance UID: " + archiveValue(source.sopInstanceUID()))
+                .add("Original bytes: " + source.size())
+                .add("SHA-256: " + archiveValue(source.sha256()));
+        if (!archive.legacyArchive() && source.embedded() != embedded)
+            facts.add("Recorded as embedded: " + yesNo(source.embedded()));
+        if (source.reason() != null && !source.reason().isBlank()) facts.add("Display details: " + source.reason());
+        return facts.toString();
+    }
+
+    private static String yesNo(boolean value) { return value ? "Yes" : "No"; }
 
     private void showReferenceDetails() {
         if (document == null || !document.isArchive()) return;
@@ -1309,14 +1402,26 @@ public final class DesktopViewer extends Application {
             var source = files.get(link.sourceAttachment());
             String path = source == null ? Objects.toString(link.sourceAttachment(), "Source file unavailable") : source.sourcePath();
             var detail = new StringBuilder(path).append('\n').append(referenceStatus(link)).append(" · ")
-                    .append(Objects.toString(link.sopInstanceUID(), "No target instance ID recorded"));
-            if (link.resolvedAttachments() != null) {
+                    .append(Objects.toString(link.sopInstanceUID(), "No target instance ID recorded"))
+                    .append("\nReferring attachment: ").append(archiveValue(link.sourceAttachment()))
+                    .append("\nSequence path: ").append(archiveValue(link.sequencePath()))
+                    .append("\nReferenced frames: ").append(link.frames() == null || link.frames().isEmpty() ? "Not specified" : link.frames());
+            if (link.resolvedAttachments() == null || link.resolvedAttachments().isEmpty()) {
+                detail.append("\nCandidate attachments: None supplied");
+            } else {
+                detail.append("\nCandidate attachments:");
                 for (String attachment : link.resolvedAttachments()) {
                     var target = files.get(attachment);
-                    if (target != null) detail.append("\n  → ").append(target.sourcePath());
+                    detail.append("\n  ").append(attachment);
+                    if (target != null) detail.append(" · ").append(target.sourcePath());
                 }
             }
             report.add(detail.toString());
+        }
+        if (!document.duplicateInstanceUIDs().isEmpty()) {
+            report.add("Duplicate SOP Instance UIDs");
+            document.duplicateInstanceUIDs().forEach((uid, attachments) ->
+                    report.add(uid + "\nCandidate attachments: " + String.join(", ", attachments)));
         }
         dialog("Reference details", report.toString());
     }
@@ -1411,7 +1516,6 @@ public final class DesktopViewer extends Application {
         if (archiveSecurity != null) archiveSecurity.cancel();
         openRequest.incrementAndGet();
         displayRequest.incrementAndGet();
-        pageRequest.incrementAndGet();
         if (document != null) reader.execute(() -> close(document));
         reader.shutdown();
     }

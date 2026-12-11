@@ -104,10 +104,7 @@ def main():
                 check_restore_overlay('#show-navigation', 'left').click()
                 restore_metadata.click()
                 expect(right).to_be_visible()
-                page.locator('#show-pdf').click()
                 drag(right, -20)
-                expect(page.locator('#page-number')).to_have_value(str(entry['referencePage']))
-                page.locator('#show-image').click()
                 expect(page.locator('#viewport')).to_have_attribute('data-loaded-attachment', entry['attachment'])
                 page.screenshot(path=report / f'{mode}-wide.png')
                 page.set_viewport_size({'width': 480, 'height': 900})
@@ -126,7 +123,7 @@ def main():
                 event.value.save_as(original)
                 assert original.read_bytes() == reader.attachments[entry['attachment']][0]
                 result.update({'browserVersion': context.browser.version, 'drag': True, 'keyboard': True, 'reset': True,
-                               'collapseRestore': True, 'restoreOverlays': True, 'pdfSourceTracking': True,
+                               'collapseRestore': True, 'restoreOverlays': True, 'sourceSelectionPreserved': True,
                                'narrowLayout': True, 'originalByteExact': True})
                 assert result['httpRequests'] == result['pageErrors'] == 0, result
                 result['passed'] = True

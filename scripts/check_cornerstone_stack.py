@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prove complete Cornerstone stacks, native wheel events and PDF/source tracking offline."""
+"""Verify complete Cornerstone stacks, native wheel events and original recovery offline."""
 import argparse
 import hashlib
 import json
@@ -58,14 +58,12 @@ def main():
             expect(page.locator('#viewport')).to_have_attribute('data-loaded-attachment',manifest['images'][wanted]['attachment'],timeout=30000)
             selected=int(page.locator('#image-list').input_value());entry=manifest['images'][selected]
             expect(page.locator('#viewport')).to_have_attribute('data-loaded-attachment',entry['attachment'])
-            page.locator('#show-pdf').click();expect(page.locator('#page-number')).to_have_value(str(entry['referencePage']))
-            page.locator('#show-image').click();expect(page.locator('#viewport')).to_have_attribute('data-loaded-attachment',entry['attachment'])
             with page.expect_download() as event:page.locator('#download-original').click()
             recovered=report/'original.dcm';event.value.save_as(recovered)
             assert recovered.read_bytes()==reader.attachments[entry['attachment']][0]
             assert hashlib.sha256(recovered.read_bytes()).hexdigest()==entry['sha256']
             result.update({'browserVersion':context.browser.version,'stackImages':size,'stackSets':page.evaluate('csStackProof.sets.length'),
-                'nativeScrollEvents':page.evaluate('csStackProof.scrolls.length'),'sourcePdfTracking':True,'originalByteExact':True,'pickerWheelSupersession':True})
+                'nativeScrollEvents':page.evaluate('csStackProof.scrolls.length'),'originalByteExact':True,'pickerWheelSupersession':True})
             assert result['httpRequests']==result['pageErrors']==0,result
             result['passed']=True
         finally:context.close()

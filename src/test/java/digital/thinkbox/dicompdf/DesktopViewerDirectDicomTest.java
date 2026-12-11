@@ -27,7 +27,6 @@ class DesktopViewerDirectDicomTest {
         try (var document = DesktopViewerDocument.open(path)) {
             assertFalse(document.isArchive());
             assertFalse(document.hasInstitutionalEvidence());
-            assertEquals(0, document.pages());
             assertEquals(1, document.entries.size());
             var entry = document.entries.getFirst();
             var metadata = document.selectedMetadata(entry);

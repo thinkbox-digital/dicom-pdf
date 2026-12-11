@@ -224,10 +224,6 @@ def main():
                     image_index=next(index for index,entry in enumerate(entries) if entry["sourcePath"]=="01-image.dcm")
                     wait_image(frame,entries[image_index],image_index)
                     case={"mode":mode,"automaticInitialImage":True,**report_views(page,frame,entries,expected,source_bytes,case_report)}
-                    if mode=="pdf-package":
-                        frame.locator("#show-pdf").click();expect(frame.locator("#pdf-canvas")).to_be_visible()
-                        expect(frame.locator("#page-number")).to_have_value(str(entries[image_index]["referencePage"]))
-                        frame.locator("#show-image").click();wait_image(frame,entries[image_index],image_index);case["pdfImageSelectionRoundtrip"]=True
                     result["cases"].append(case);print(f"Synthetic {mode}: PDF/SR viewing, source recovery and image roundtrip passed",flush=True)
                 report_only_package=PdfReader(args.report_only_pdf);report_only_manifest=json.loads(report_only_package.attachments["manifest.json"][0])
                 for mode in ["direct-report-only","pdf-package-report-only"]:

@@ -62,11 +62,6 @@ def main():
                 drop('#viewport', 'viewport.png', png, True)
                 assert page.evaluate('childDrop') is False
                 drop('#attachment-content img', 'attachment.dcm', dicom)
-                page.locator('#pdf-file').set_input_files(Path('out/desktop-final-activity.pdf').resolve())
-                expect(page.locator('#viewport')).not_to_have_attribute('data-loaded-attachment', '', timeout=30000)
-                page.locator('#show-pdf').click()
-                expect(page.locator('#pdf-view')).to_be_visible()
-                drop('#pdf-canvas', 'pdf-reference.png', png, True)
                 result.update({'capturePreventsChildInterception': True, 'browserVersion': context.browser.version, 'passed': True})
                 assert result['httpRequests'] == result['pageErrors'] == 0, result
                 results.append(result)

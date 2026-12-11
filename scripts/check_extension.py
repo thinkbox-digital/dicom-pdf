@@ -49,6 +49,7 @@ def settle(page):
 
 
 def check_initial(page, frame, manifest):
+    expect(frame.get_by_role("tab", name="PDF reference")).to_have_count(0)
     expect(frame.locator("#image-list option")).to_have_count(len(manifest["images"]))
     index = first_supported(manifest)
     if index is None:
@@ -162,63 +163,6 @@ def check_wheel_navigation(page, frame):
     return {"nextImage": next_image, "reversedToInitial": True, "controlWheelZoom": True}
 
 
-def assert_pdf_preview(page, frame, manifest):
-    entries=manifest["images"]
-    initial=int(frame.locator("#image-list").input_value())
-    candidates=[i for i,entry in enumerate(entries) if entry["status"]=="rendered" and entry.get("displayRejected") is not True]
-    assert len(candidates)>=3,"Synchronization fixture needs three renderable sources"
-    first,second,third=candidates[:3]
-    viewport=frame.locator("#viewport")
-
-    def selected_image(index):
-        expect(frame.locator("#image-list")).to_have_value(str(index))
-        expect(viewport).to_be_visible()
-        expect(viewport).to_have_attribute("data-loaded-attachment",entries[index]["attachment"])
-        expect(frame.locator("#selected-source")).to_have_text(entries[index]["sourcePath"])
-
-    def pdf_page(index):
-        expect(frame.locator("#pdf-view")).to_be_visible()
-        expect(frame.locator("#pdf-canvas")).to_be_visible()
-        expect(frame.locator("#page-number")).to_have_value(str(entries[index]["referencePage"]))
-
-    frame.locator("#image-list").select_option(str(first));selected_image(first)
-    frame.locator("#show-pdf").click();pdf_page(first)
-    assert entries[second]["referencePage"]==entries[first]["referencePage"]+1,"Fixture needs adjacent reference pages"
-    frame.locator("#next-page").click();pdf_page(second)
-    frame.locator("#show-image").click();selected_image(second)
-    frame.locator("#show-pdf").click();pdf_page(second)
-    frame.locator("#previous-page").click();pdf_page(first)
-    frame.locator("#show-image").click();selected_image(first)
-
-    # A source chosen while reading the PDF must update that page and remain
-    # selected when returning to the original-image viewport.
-    frame.locator("#show-pdf").click()
-    frame.locator("#image-list").select_option(str(third))
-    expect(frame.locator("#selected-source")).to_have_text(entries[third]["sourcePath"])
-    pdf_page(third)
-    frame.locator("#show-image").click();selected_image(third)
-
-    # Direct page-number navigation is a separate event path from Previous/Next.
-    frame.locator("#show-pdf").click()
-    frame.locator("#page-number").fill(str(entries[second]["referencePage"]))
-    frame.locator("#page-number").dispatch_event("change");pdf_page(second)
-    frame.locator("#show-image").click();selected_image(second)
-    frame.locator("#show-pdf").click();pdf_page(second)
-
-    # Summary/inventory pages have no original association. They must preserve
-    # the last selected source, rather than selecting another image by offset.
-    frame.locator("#page-number").fill("1");frame.locator("#page-number").dispatch_event("change")
-    expect(frame.locator("#page-number")).to_have_value("1")
-    frame.locator("#show-image").click();selected_image(second)
-    for _ in range(2):
-        frame.locator("#show-pdf").click();pdf_page(second)
-        frame.locator("#show-image").click();selected_image(second)
-    frame.locator("#image-list").select_option(str(initial));selected_image(initial)
-    return {"dicomToPdf":True,"nextPreviousPdfToDicom":True,"pageNumberPdfToDicom":True,
-            "sourceSelectionInPdf":True,"summaryPreservesSelection":True,"repeatedRoundtrips":True}
-
-
-
 def check_downloads(page, frame, manifest, raw_manifest, sources, report):
     entry = manifest["images"][first_supported(manifest)]
     with page.expect_download() as event:
@@ -280,22 +224,13 @@ def check_expanded_formats(page, frame, manifest, attachments, report):
             if entry["sourcePath"] == "mr-enhanced-functional-groups.dcm":
                 expect(viewport).to_have_attribute("data-window-center", "1000")
                 expect(viewport).to_have_attribute("data-window-width", "2000")
-            # The PDF has an immutable frame-1 baseline. Merely visiting it
-            # must not discard the frame currently explored in the original.
-            frame.locator("#show-pdf").click()
-            expect(frame.locator("#page-number")).to_have_value(str(entry["referencePage"]))
-            frame.locator("#show-image").click()
-            expect(viewport).to_have_attribute("data-loaded-attachment",entry["attachment"])
-            expect(viewport).to_have_attribute("data-source-frame", "2")
-            settle(page)
-            assert hashlib.sha256(viewport.screenshot()).hexdigest()==second,"View roundtrip discarded or changed interactive frame 2"
             with page.expect_download() as event:
                 frame.locator("#download-original").click()
             output = report / "downloads" / ("frame2-" + entry["attachment"])
             output.parent.mkdir(parents=True, exist_ok=True)
             event.value.save_as(output)
             assert output.read_bytes() == attachments[entry["attachment"]][0], "Frame exploration changed recovered original"
-            frame_checks.append({"sourcePath": entry["sourcePath"], "frame2ChangedPixels": True, "wheelSelectedFrame2": True, "viewRoundtripPreservesFrame2":True, "originalByteMatch": True})
+            frame_checks.append({"sourcePath": entry["sourcePath"], "frame2ChangedPixels": True, "wheelSelectedFrame2": True, "originalByteMatch": True})
         page.screenshot(path=str(report / ("expanded-" + entry["sourcePath"] + ".png")))
     return {"images": checked, "frameChecks": frame_checks}
 
@@ -838,17 +773,13 @@ def check_series_grouping(page, extension_id, source, report):
             break
     selected = entries[int(frame.locator("#image-list").input_value())]
     assert selected["attachment"] != initial, "Wheel did not change the selected CT slice"
-    frame.locator("#show-pdf").click()
-    expect(frame.locator("#page-number")).to_have_value(str(selected["referencePage"]))
-    expect(frame.locator("#pdf-canvas")).to_be_visible()
-    frame.locator("#show-image").click()
     expect(viewport).to_have_attribute("data-loaded-attachment", selected["attachment"])
     page.screenshot(path=str(report / ("grouped-references-" + source.stem + ".png")))
     return {"file": source.name, "suppliedFiles": len(entries),
             "dicomSources": sum(entry["sourcePath"].lower().endswith(".dcm") for entry in entries),
             "referenceRecords": len(references), "referenceGroups": counts,
             "allSourcesRetained": True, "referencesLastDisclosure": True,
-            "wheelSelectionPdfPageMatches": True}
+            "wheelSelectionMatchesViewport": True}
 
 
 def check_spec_display(page, extension_id, source, report):
@@ -924,7 +855,7 @@ def main():
     parser.add_argument("--expanded", type=Path, default=Path("target/viewer-test-pdfs/expanded-formats.pdf"))
     parser.add_argument("--supplied-pdf", type=Path, nargs="*", default=[])
     parser.add_argument("--supplied-sources", type=Path, default=Path("in"))
-    parser.add_argument("--series-pdf", type=Path, nargs="*", default=[], help="Optional whole-series reference grouping and PDF-page sync checks")
+    parser.add_argument("--series-pdf", type=Path, nargs="*", default=[], help="Optional whole-series reference grouping and image navigation checks")
     parser.add_argument("--spec-pdf", type=Path, help="Optional synthetic padding and non-square image-aspect PDF")
     parser.add_argument("--chromium", default="/snap/chromium/current/usr/lib/chromium-browser/chrome")
     parser.add_argument("--legacy-chromium", help="Optional older Chromium executable for file-picker fallback")
@@ -977,8 +908,6 @@ def main():
                         case["detailsVisibleByDefault"] = True
                         case["productName"] = "DICOM PDF Viewer"
                         case["yellowBanner"] = False
-                        case["bidirectionalViewSync"] = assert_pdf_preview(page, frame, manifest)
-                        case["pdfPreviewNavigation"] = True
                         case["collapsibleSections"] = assert_section_collapse(frame)
                         case["paneToggles"] = check_pane_toggles(frame)
                         case["panelWidths"] = check_layout_widths(page,frame,report)

@@ -37,6 +37,8 @@ def check_viewer(context,location,pdf,bad_pdf,ordinary_pdf,zip_input,report):
     try:
         page.add_init_script('('+READ_GATE+')()')
         page.goto(location)
+        archive_summary = page.locator('#archive-summary-section')
+        expect(archive_summary).to_be_hidden()
         expect(page.get_by_role('button', name='Open PDF…', exact=True)).to_be_visible()
         expect(page.locator('#open-menu, #dicom-files, #dicom-folder')).to_have_count(0)
         page.evaluate('window.blockPdfReads=true')
@@ -50,6 +52,7 @@ def check_viewer(context,location,pdf,bad_pdf,ordinary_pdf,zip_input,report):
         expect(page.locator('#loading-dialog')).not_to_be_visible(timeout=60000)
         expect(page.locator('#viewport')).to_have_attribute('data-loaded-attachment',re.compile('.+'),timeout=30000)
         expect(page.locator('#document-name')).to_have_text(pdf.name)
+        expect(archive_summary).to_be_visible()
         assert page.url==location,'Dropping a PDF navigated away from the viewer'
         if page.locator('#archive-integrity-dialog').is_visible():page.locator('#close-archive-check').click()
         dicom=Path('fixtures/expanded/sc-native-gray8.dcm')
@@ -63,8 +66,8 @@ def check_viewer(context,location,pdf,bad_pdf,ordinary_pdf,zip_input,report):
         drop_file(context,page,ordinary_pdf)
         expect(page.locator('#status')).to_have_text('This PDF does not contain a supported DICOM archive.')
         expect(page.locator('#document-name')).to_have_text('No PDF open')
-        expect(page.locator('#show-pdf')).to_be_disabled()
-        expect(page.locator('#pdf-view')).not_to_be_visible()
+        expect(archive_summary).to_be_hidden()
+        expect(page.locator('#image-list option')).to_have_count(0)
         page.locator('#pdf-file').set_input_files(bad_pdf.resolve())
         expect(page.locator('#status')).to_contain_text('Unable to open this PDF',timeout=30000)
         expect(page.locator('#loading-dialog')).not_to_be_visible()
@@ -74,9 +77,11 @@ def check_viewer(context,location,pdf,bad_pdf,ordinary_pdf,zip_input,report):
         expect(page.locator('#viewport')).to_have_attribute('data-input-kind','pdf-package',timeout=30000)
         expect(page.locator('#loading-dialog')).not_to_be_visible(timeout=30000)
         expect(page.locator('#download-original')).to_be_enabled()
+        expect(archive_summary).to_be_visible()
         assert not errors,errors
         return {'passed':True,'trustedPdfDrop':True,'loadingDuringRead':True,'closesAfterFirstImage':True,
                 'closesAfterError':True,'pickerRecovers':True,'rejectsLooseDicomZipAndOrdinaryPdf':True,
+                'archiveSummaryTracksOpenArchive':True,
                 'pageErrors':len(errors)}
     finally:page.close()
 

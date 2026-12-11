@@ -8,6 +8,8 @@ import java.io.ByteArrayOutputStream;
 import java.io.OutputStream;
 import java.io.IOException;
 import java.io.InputStreamReader;
+import javax.xml.stream.XMLInputFactory;
+import javax.xml.stream.XMLStreamConstants;
 import javax.xml.parsers.SAXParserFactory;
 import javax.xml.transform.OutputKeys;
 import javax.xml.transform.TransformerFactory;
@@ -37,9 +39,46 @@ import org.apache.xmpbox.xml.XmpSerializer;
 /** PDF/A-4f publication metadata, independent of the EA-PDF email profile. */
 final class PdfMetadata {
     static final String NAMESPACE = "https://thinkbox.digital/ns/dicom/2.0/";
+    private static final String PDFA_NAMESPACE = "http://www.aiim.org/pdfa/ns/id/";
     private static final String PRODUCT = "DICOM PDF pilot " + ApplicationVersion.VERSION;
 
     private PdfMetadata() {}
+
+    static String declaredPdfa(PDMetadata metadata) {
+        if (metadata == null) return null;
+        String part = null, conformance = null;
+        // Identification precedes the potentially large DICOM inventories in our XMP packets.
+        try (var stream = PdfStreams.open(metadata)) {
+            var factory = XMLInputFactory.newDefaultFactory();
+            factory.setProperty(XMLInputFactory.SUPPORT_DTD, false);
+            factory.setProperty(XMLInputFactory.IS_SUPPORTING_EXTERNAL_ENTITIES, false);
+            var reader = factory.createXMLStreamReader(new ByteArrayInputStream(stream.readNBytes(64 * 1024)));
+            try {
+                while (reader.hasNext()) {
+                    int event = reader.next();
+                    if (event == XMLStreamConstants.DTD) return null;
+                    if (event != XMLStreamConstants.START_ELEMENT) continue;
+                    String partAttribute = reader.getAttributeValue(PDFA_NAMESPACE, "part");
+                    String conformanceAttribute = reader.getAttributeValue(PDFA_NAMESPACE, "conformance");
+                    if (partAttribute != null) part = partAttribute.strip();
+                    if (conformanceAttribute != null) conformance = conformanceAttribute.strip();
+                    if (PDFA_NAMESPACE.equals(reader.getNamespaceURI())) {
+                        switch (reader.getLocalName()) {
+                            case "part" -> part = reader.getElementText().strip();
+                            case "conformance" -> conformance = reader.getElementText().strip();
+                            default -> { }
+                        }
+                    }
+                    if (part != null && conformance != null) break;
+                }
+            } finally { reader.close(); }
+        } catch (IOException | javax.xml.stream.XMLStreamException unreadable) {
+            // A large packet may end outside the prefix. Any identification fields already read are retained.
+        }
+        if (part == null || !part.matches("[1-4]")) return null;
+        if (conformance == null || !conformance.matches("[ABEFUabefu]")) return "PDF/A-" + part;
+        return "PDF/A-" + part + conformance.toLowerCase(java.util.Locale.ROOT);
+    }
 
     static void apply(PDDocument document, String inventoryJson) throws Exception {
         apply(document,inventoryJson,null);
@@ -74,7 +113,7 @@ final class PdfMetadata {
         basic.setModifyDate(now);
         basic.setMetadataDate(now);
         basic.setCreatorTool(PRODUCT);
-        XMPSchema pdfa = xmp.createAndAddDefaultSchema("pdfaid", "http://www.aiim.org/pdfa/ns/id/");
+        XMPSchema pdfa = xmp.createAndAddDefaultSchema("pdfaid", PDFA_NAMESPACE);
         text(pdfa, "part", "4");
         text(pdfa, "rev", "2020");
         text(pdfa, "conformance", "F");

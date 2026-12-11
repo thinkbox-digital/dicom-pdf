@@ -12,6 +12,7 @@ Open file, standalone DICOM, image display, selected-file metadata, series pane.
 - [Viewer entry point](../src/main/java/digital/thinkbox/dicompdf/DesktopViewerLauncher.java) · `main` <!-- locate: public static void main( -->
 - [Viewer document loading](../src/main/java/digital/thinkbox/dicompdf/DesktopViewerDocument.java) · `DesktopViewerDocument` <!-- locate: class DesktopViewerDocument -->
 - [Metadata pane](../src/main/java/digital/thinkbox/dicompdf/DesktopViewer.java) · `buildDetails` <!-- locate: private void buildDetails( -->
+- [Archive summary](../src/main/java/digital/thinkbox/dicompdf/DesktopViewer.java) · `installArchiveSummary` <!-- locate: private void installArchiveSummary( -->
 - [Metadata dialog](../src/main/java/digital/thinkbox/dicompdf/DesktopViewer.java) · `showSelectedMetadata` <!-- locate: private void showSelectedMetadata( -->
 - [Metadata dialog styles](../src/main/resources/desktop-viewer.css) · `.selected-metadata-dialog` <!-- locate: .selected-metadata-dialog { -->
 - [Series card styles](../src/main/resources/desktop-viewer.css) · `.series-card` <!-- locate: .series-card { -->
@@ -44,6 +45,7 @@ export, bundle and ZIP output.
 
 - [Extension viewer entry point](../viewer/app.js) · `openSelected` <!-- locate: async function openSelected( -->
 - [Extension viewer template](../viewer/extension/viewer.html) · selected-file metadata control <!-- locate: id="show-metadata" -->
+- [Archive summary and recovery fields](../viewer/archive-inventory.mjs) · `studyInventory` <!-- locate: export function studyInventory( -->
 - [Extension build](../viewer/build.mjs) · `buildExtension` call <!-- locate: await buildExtension( -->
 - [Extension PDF worker build](../viewer/build-pdf-worker.mjs) · `buildPdfWorker` <!-- locate: async function buildPdfWorker( -->
 - [Extension verification](../scripts/check_extension.py) <!-- locate: def main( -->

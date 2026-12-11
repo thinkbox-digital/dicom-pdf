@@ -12,10 +12,12 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 import org.apache.pdfbox.rendering.PDFRenderer;
@@ -37,11 +39,12 @@ final class DesktopViewerDocument implements AutoCloseable {
     record Window(String label, float center, float width) {
         @Override public String toString() { return label; }
     }
+    record ZipImport(String name, long bytes, String sha256, int members, String memberRoot) {}
 
     static final Window INITIAL = new Window("Initial display", 0, 0);
     private final PackageTools.Package archive;
-    private final PDFRenderer renderer;
     private final Manifest manifest;
+    private final Set<String> embeddedOriginals;
     private final SourceContent localDicom;
     private final DicomInput.Dataset localDataset;
     private Manifest.Image cachedEntry;
@@ -72,8 +75,8 @@ final class DesktopViewerDocument implements AutoCloseable {
     private DesktopViewerDocument(Path path, SourceContent source, DicomInput.Dataset dataset, long size) {
         this.path = path;
         archive = null;
-        renderer = null;
         manifest = null;
+        embeddedOriginals = Set.of();
         localDicom = source;
         localDataset = dataset;
         var name = path.getFileName().toString();
@@ -90,17 +93,20 @@ final class DesktopViewerDocument implements AutoCloseable {
         try {
             manifest = new Gson().fromJson(archive.manifest, Manifest.class);
             var sorted = new ArrayList<>(manifest.images());
+            var embedded = new HashSet<String>();
             for (var entry : sorted) {
                 ArchivePath.check(entry.sourcePath());
                 ArchivePath.checkAttachment(entry.attachment());
+                var file = archive.files.get(entry.attachment());
+                if (file != null && (file.getEmbeddedFileUnicode() != null || file.getEmbeddedFile() != null))
+                    embedded.add(entry.attachment());
             }
+            embeddedOriginals = Set.copyOf(embedded);
             sorted.sort(Comparator.comparing((Manifest.Image entry) -> field(entry, "StudyInstanceUID", ""))
                     .thenComparingInt(entry -> number(entry, "SeriesNumber", Integer.MAX_VALUE))
                     .thenComparing(entry -> field(entry, "SeriesInstanceUID", ""))
                     .thenComparingInt(entry -> number(entry, "InstanceNumber", Integer.MAX_VALUE)));
             entries = List.copyOf(sorted);
-            renderer = new PDFRenderer(archive.pdf);
-            renderer.setSubsamplingAllowed(true);
         } catch (Exception failure) {
             archive.close();
             throw failure;
@@ -108,14 +114,44 @@ final class DesktopViewerDocument implements AutoCloseable {
     }
 
     boolean isArchive() { return archive != null; }
-    String profile() { return isArchive() ? manifest.profile() + " " + manifest.profileVersion() : "DICOM file"; }
+    String profile() {
+        if (!isArchive()) return "DICOM file";
+        return manifest.profile() == null ? "Legacy package"
+                : (manifest.profile() + " " + java.util.Objects.toString(manifest.profileVersion(), "")).strip();
+    }
+    String sourceRole() { return manifest.sourceRole(); }
+    boolean legacyArchive() { return manifest.schemaVersion() == 1; }
+    boolean hasZipImport() {
+        var checksums = manifest.artifactSha256();
+        return archive.files.containsKey("import-source.json")
+                || checksums != null && checksums.containsKey("import-source.json");
+    }
+    ZipImport zipImport() throws Exception {
+        String name = "import-source.json";
+        var checksums = manifest.artifactSha256();
+        String expected = checksums == null ? null : checksums.get(name);
+        if (expected == null) throw new IOException("ZIP import receipt has no recorded SHA-256.");
+        byte[] receipt = PackageTools.content(archive.requireFile(name)).prefix(64 * 1024 + 1);
+        if (receipt.length > 64 * 1024) throw new IOException("Import receipt exceeds its supported size.");
+        if (!expected.equalsIgnoreCase(SourceContent.of(receipt).digest().sha256()))
+            throw new IOException("ZIP import receipt SHA-256 differs from the manifest.");
+        var validated = ImportProvenance.validate(receipt);
+        var record = JsonParser.parseString(new String(validated, StandardCharsets.UTF_8)).getAsJsonObject();
+        return new ZipImport(record.get("sourceName").getAsString(), record.get("sourceBytes").getAsLong(),
+                record.get("sourceSha256").getAsString(), record.get("memberCount").getAsInt(),
+                record.get("memberRoot").getAsString());
+    }
+    String declaredPdfa() { return PdfMetadata.declaredPdfa(archive.pdf.getDocumentCatalog().getMetadata()); }
     boolean hasInstitutionalEvidence() { return isArchive() && archive.manifest.has("security"); }
-    int pages() { return isArchive() ? archive.pdf.getNumberOfPages() : 0; }
+    boolean hasOriginal(Manifest.Image source) { return embeddedOriginals.contains(source.attachment()); }
     long embeddedOriginalCount() {
         if (!isArchive()) return 0;
-        return entries.stream().filter(entry -> archive.files.containsKey(entry.attachment())).count();
+        return entries.stream().filter(this::hasOriginal).count();
     }
     List<Manifest.Reference> references() { return !isArchive() || manifest.references() == null ? List.of() : manifest.references(); }
+    Map<String, List<String>> duplicateInstanceUIDs() {
+        return manifest.duplicateInstanceUIDs() == null ? Map.of() : manifest.duplicateInstanceUIDs();
+    }
     boolean hasXmp() { return isArchive() && archive.pdf.getDocumentCatalog().getMetadata() != null; }
 
     void saveXmp(Path destination) throws Exception {
@@ -294,13 +330,8 @@ final class DesktopViewerDocument implements AutoCloseable {
         return content;
     }
 
-    BufferedImage page(int page) throws IOException {
-        if (!isArchive()) throw new IOException("There are no PDF pages in a standalone DICOM file.");
-        return renderPage(renderer, archive.pdf, page);
-    }
-
     BufferedImage thumbnail(int page) throws IOException {
-        if (page < 1 || page > pages()) return null;
+        if (!isArchive() || page < 1 || page > archive.pdf.getNumberOfPages()) return null;
         var resources = archive.pdf.getPage(page - 1).getResources();
         if (resources == null) return null;
         for (var key : resources.getXObjectNames()) {

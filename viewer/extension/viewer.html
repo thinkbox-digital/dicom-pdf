@@ -36,13 +36,12 @@
       <label class="originals-label" for="image-list">Images and reports</label>
       <select id="image-list" size="16" aria-label="Images and reports"></select>
     </aside>
-    <main class="reader-panel" aria-label="Image and PDF reader">
+    <main class="reader-panel" aria-label="Image and attachment viewer">
       <button id="show-navigation" type="button" class="pane-toggle pane-restore" hidden title="Show data pane" aria-label="Show data pane" aria-expanded="false" aria-controls="navigation-panel"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m9 5 7 7-7 7"/></svg></button>
       <button id="show-details" type="button" class="pane-toggle pane-restore" hidden title="Show metadata pane" aria-label="Show metadata pane" aria-expanded="false" aria-controls="details-panel"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m15 5-7 7 7 7"/></svg></button>
       <div class="reader-toolbar">
         <div class="view-tabs" role="tablist" aria-label="Viewing mode">
           <button id="show-image" type="button" role="tab" aria-selected="true" aria-controls="image-view">DICOM image</button>
-          <button id="show-pdf" type="button" role="tab" aria-selected="false" aria-controls="pdf-view">PDF reference</button>
           <button id="show-attachment" type="button" role="tab" aria-selected="false" aria-controls="attachment-view" hidden>File preview</button>
         </div>
         <p id="selected-source" class="selected-source">No image selected</p>
@@ -104,10 +103,6 @@
         </section>
         </div>
       </section>
-      <section id="pdf-view" class="pdf-view" role="tabpanel" aria-labelledby="show-pdf" hidden>
-        <nav class="pdf-toolbar" aria-label="PDF page controls"><button id="previous-page" type="button" aria-label="Previous PDF page" disabled>‹</button><label class="page-label">Page <input id="page-number" type="number" min="1" value="1" aria-label="PDF page number" disabled></label><span id="page-count">of 0</span><button id="next-page" type="button" aria-label="Next PDF page" disabled>›</button><span class="pdf-note">Summary, inventory and presentation references</span></nav>
-        <div class="pdf-surface"><canvas id="pdf-canvas" aria-label="Rendered PDF reference page"></canvas></div>
-      </section>
       <section id="attachment-view" class="attachment-view" role="tabpanel" aria-labelledby="show-attachment" hidden>
         <header class="attachment-toolbar"><span id="attachment-title">File preview</span><button id="close-attachment" type="button" aria-label="Close file preview">Close</button></header>
         <div id="attachment-content" class="attachment-content" tabindex="0"></div>
@@ -118,9 +113,15 @@
       <div class="details-scroll">
         <button id="show-metadata" class="metadata-open" type="button" disabled aria-haspopup="dialog" aria-controls="metadata-section">Selected file metadata…<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3h7v7m0-7-11 11M10 3H3v18h18v-7"/></svg></button>
         <details id="files-section" class="detail-section package-files-section" hidden><summary>Technical files <span id="file-count" class="count-badge">0</span></summary><div id="package-files" class="package-files" aria-label="Generated technical files"><p class="file-empty">Open a package to inspect its technical files.</p></div></details>
+        <details id="archive-summary-section" class="detail-section" hidden>
+          <summary>Archive summary</summary>
+          <dl id="archive-summary-fields" class="metadata-fields"></dl>
+          <ul id="archive-studies" class="references-list" aria-label="Recorded studies"></ul>
+        </details>
         <details id="other-files-section" class="detail-section support-files-section"><summary>Other supplied files <span id="other-file-count" class="count-badge">0</span></summary><div id="other-supplied-files" class="package-files" aria-label="Other supplied originals"><p class="file-empty">No supporting source files loaded.</p></div></details>
         <div class="details-bottom">
           <details id="inventory-section" class="detail-section"><summary>Inventory</summary><div id="inventory-summary" class="inventory-summary"><p>Open a PDF to inspect its supplied files.</p></div><button id="download-manifest" type="button" disabled hidden>Save manifest.json</button>
+          <button id="show-recovery-inventory" type="button" aria-haspopup="dialog" aria-controls="recovery-inventory-dialog" hidden>Recovery inventory…</button>
           <details id="notices" class="software-notices"><summary>Software notices</summary><pre>__NOTICES__</pre></details></details>
           <details id="references-section" class="detail-section"><summary>References</summary><p id="reference-help" class="reference-help">Links in source metadata; a missing target is not a missing embedded image.</p><ul id="references-list" class="references-list"><li>No reference inventory loaded.</li></ul></details>
         </div>
@@ -146,6 +147,20 @@
         <div id="selected-reference-actions"></div>
       </section>
       <dl id="metadata-fields" class="metadata-fields"><dt>Source</dt><dd>No file selected</dd></dl>
+    </div>
+  </dialog>
+
+  <dialog id="recovery-inventory-dialog" class="metadata-export-dialog selected-metadata-dialog" aria-labelledby="recovery-inventory-title">
+    <header class="archive-report-header">
+      <h2 id="recovery-inventory-title">Recovery inventory</h2>
+      <button id="close-recovery-inventory" class="metadata-close" type="button" aria-label="Close recovery inventory" title="Close recovery inventory"><span aria-hidden="true">×</span></button>
+    </header>
+    <div class="selected-metadata-content recovery-inventory-content">
+      <div class="recovery-source-list">
+        <label for="recovery-source">Supplied files</label>
+        <select id="recovery-source" size="12" autofocus></select>
+      </div>
+      <dl id="recovery-fields" class="metadata-fields" aria-label="Source recovery details"></dl>
     </div>
   </dialog>
 

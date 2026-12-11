@@ -126,8 +126,6 @@ def ct_navigation(context,location,path,single_input,report):
             range_value(page,position);index=order[position-1];current_source(page,entries,index)
             expect(page.locator('#stack-position')).to_have_value(str(position));expect(page.locator('#stack-position')).to_have_attribute('aria-valuetext',f'Image {position} of 101')
             expect(page.locator('#stack-position-label')).to_have_text(f'{position} of 101');original_context(page,entries[index])
-            page.locator('#show-pdf').click();expect(page.locator('#page-number')).to_have_value(str(entries[index]['referencePage']))
-            page.locator('#show-image').click();current_source(page,entries,index)
         slider=page.locator('#stack-position');slider.focus();slider.press('Home');current_source(page,entries,order[0])
         slider.focus();slider.press('ArrowRight');current_source(page,entries,order[1]);expect(slider).to_have_value('2')
         range_value(page,51);current_source(page,entries,order[50])
@@ -156,13 +154,7 @@ def ct_navigation(context,location,path,single_input,report):
         commits=[event for event in pending['events']['events'] if event['type']=='commit']
         final_alias=f'source-{order[89]+1:03}'
         assert commits and all(event.get('sourceID')==final_alias for event in commits),'A superseded scrub committed an obsolete source'
-        # A mode switch cancels an in-progress scrub while PDF mapping continues
-        # to follow the requested original; returning opens that mapped original.
-        page.evaluate('__windowProbe.decodeDelay=250');range_value(page,35)
-        expect(page.locator('#viewport')).to_have_attribute('aria-busy','true')
-        page.locator('#show-pdf').click();expect(page.locator('#page-number')).to_have_value(str(entries[order[34]]['referencePage']))
-        page.wait_for_timeout(550);expect(page.locator('#image-overlays')).not_to_be_visible()
-        page.evaluate('__windowProbe.decodeDelay=0');page.locator('#show-image').click();current_source(page,entries,order[34])
+        page.evaluate('__windowProbe.decodeDelay=0');range_value(page,35);current_source(page,entries,order[34])
         expect(slider).to_have_value('35');original_context(page,entries[order[34]])
         download_selected(page,entries[order[34]],reader.attachments[entries[order[34]]['attachment']][0],report/'ct-original.dcm')
         page.evaluate('__windowProbe.decodeDelay=250');range_value(page,76)
@@ -171,7 +163,7 @@ def ct_navigation(context,location,path,single_input,report):
         current_source(page,model['entries'],0);page.wait_for_timeout(600);current_source(page,model['entries'],0)
         expect(page.locator('#stack-position-control')).not_to_be_visible()
         return {'case':'ct-stack-navigation','status':'PASS','physicalPositionsChecked':3,'keyboardNavigation':True,'poseAndInfoPreserved':True,
-            'coalescedLatestRequestWins':True,'pdfSwitchWhilePending':True,'sourceChangeCancelsPending':True,
+            'coalescedLatestRequestWins':True,'sourceChangeCancelsPending':True,
             'onePositionSliderHidden':True,'originalsByteIdentical':1,'wheel':performance}
     finally:page.close()
 
@@ -307,11 +299,10 @@ def pdf_baseline(context,location,path,golden,report):
                 page.locator('#reset').click();page.wait_for_timeout(70)
                 expect(page.locator('#window-preset')).to_have_value('initial')
                 pixel_checks+=assert_pixels(page,row,frame,baseline);resets+=1
-            page.locator('#show-pdf').click();expect(page.locator('#page-number')).to_have_value(str(entry['referencePage']))
-            page.locator('#show-image').click();current_source(page,entries,index,entry.get('sourceFrame') or 1)
+            original_context(page,entry)
             download_selected(page,entry,reader.attachments[entry['attachment']][0],report/f'pdf-original-{recovered+1:02}.dcm');recovered+=1
         return {'case':'preservation-pdf-baselines','status':'PASS','suppliedOriginals':len(entries),'historicalPreviewRejectionsStillViewable':historical,
-            'referencePagesTracked':len(entries),'initialDisplayResetsChecked':resets,'oraclePixelsCompared':pixel_checks,
+            'referencePageMetadataChecked':len(entries),'initialDisplayResetsChecked':resets,'oraclePixelsCompared':pixel_checks,
             'originalsByteIdentical':recovered}
     finally:page.close()
 

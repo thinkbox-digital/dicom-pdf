@@ -36,12 +36,6 @@ def selected_source(page, entries, allowed):
 
 def verify_selection(page,entries,allowed,contents,destination):
     index=selected_source(page,entries,allowed);entry=entries[index]
-    assert entry.get('referencePage'),'Selected preview has no PDF reference mapping'
-    page.locator('#show-pdf').click()
-    expect(page.locator('#page-number')).to_have_value(str(entry['referencePage']))
-    expect(page.locator('#image-list')).to_have_value(str(index))
-    page.locator('#show-image').click()
-    assert selected_source(page,entries,allowed)==index,'Switching viewing modes changed the study source'
     download_selected(page,entry,contents[entry['attachment']],destination)
     return index
 
@@ -100,7 +94,7 @@ def check_case(context,location,path,expected_studies,report):
         return {'status':'PASS','studyCount':expected_studies,'suppliedOriginalCount':len(entries),
             'chooserVisible':picker.is_visible(),'chooserHiddenForSingleStudy':expected_studies!=1 or not picker.is_visible(),
             'studySelectionsChecked':selections,'seriesCardSelectionsChecked':card_selections,
-            'sourceUidAndFrameMappingsCorrect':True,'pdfReferenceMappingsCorrect':True,
+            'sourceUidAndFrameMappingsCorrect':True,'referencePageMetadataCorrect':True,
             'individualOriginalsByteIdentical':individual_downloads,'zipOriginalsByteIdentical':recovered,
             'technicalFilesHidden':not page.locator('#files-section').is_visible(),'pdfUnchanged':True}
     finally:page.close()

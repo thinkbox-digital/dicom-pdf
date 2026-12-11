@@ -230,21 +230,21 @@ extension. On Linux, Open and Save use the desktop portal when available.
 An open DICOM file has the normal image controls and **Selected file metadata…**.
 Drag across metadata text to select it, then press Ctrl+C (Command+C on macOS).
 Use **Copy all** to copy every displayed field.
-The PDF reference and archive security controls appear when you open an archive.
+The archive security control appears when you open an archive.
 
 **Data** shows exam details and series cards, with an exam picker for multiple
 exams. Drag the dividers to resize the side panes. After collapsing a pane,
 click **›** at the upper-left edge of the viewing area to reopen **Data**, or
 **‹** at the upper-right edge to reopen **Metadata**. The DICOM filename is
-beside the view tabs.
+above the viewing area.
 When you scroll, the current image stays visible until the next one is ready.
 **Info** shows the supplied series and study context, stack position,
 orientation, window values and zoom when available. The **Metadata** pane
 scrolls as one list. In an archive, its view and download buttons open or save
 attachments, and **Export metadata…** offers selected or all images and fields,
 a spreadsheet or detailed tag CSV, and the PDF's document XMP. Security
-verification starts in the background when the first archive image or PDF
-page appears. Select the archive filename to open the report, add a trusted
+verification starts in the background after the archive opens. Select the
+archive filename to open the report, add a trusted
 CA, or save the results as JSON.
 The archive filename turns green for passed checks, red for failed checks,
 or amber for incomplete checks. Press Esc to close the report.
@@ -253,10 +253,9 @@ files and ZIPs.
 
 For images from an archive, the Java viewer checks the recorded SHA-256 before
 displaying the original.
-The PDF reference tab remains available when the Java decoder cannot display an
-original, including JPEG 2000 files whose codestream precision conflicts with
-the declared Bits Stored. The browser viewer also has additional attachment
-previews and comparison controls.
+Open the archive in a PDF reader to see its generated reference pages and any
+diagnostics for files the Java decoder could not display. The browser viewer
+also has additional attachment previews and comparison controls.
 The JavaFX surface preview requires JavaFX 3D support on the desktop.
 
 #### Desktop security report checks
@@ -278,7 +277,7 @@ CA checkbox controls the public timestamp CA sources used in verification.
    the PDF and its first image open. PDFs opened elsewhere use normal browser
    handling; this extension does not register as the browser's PDF handler.
 
-The packaged extension is `target/dicom-pdf-chrome-0.100.0.zip`. After updating,
+The packaged extension is `target/dicom-pdf-chrome-0.101.0.zip`. After updating,
 click **Reload** on the extension page and open a new viewer tab. Opening a local
 PDF through the toolbar may require **Enable local PDF access** and Chrome's
 file-URL access setting.
@@ -300,13 +299,22 @@ Use the left **Data** pane to select images, series and reports. **Choose an exa
 appears when the supplied records identify multiple exams. **Other supplied files**
 appears in the right **Metadata** pane when the archive has originals outside the
 data list. Open **Selected file metadata** to follow links to uniquely resolved
-files in the archive. **Inventory → Reference details…** shows the recorded
-reference statuses and target IDs across the archive.
+files in the archive.
 
-Switch between **DICOM image** and **PDF reference** to explore the source image
-or read its archive page. The PDF reference keeps its original baseline frame.
-While **PDF reference** is selected, choosing another image opens its mapped
-reference page in the same tab.
+- **Archive summary** shows the profile, declared PDF/A conformance, source role,
+  and any recorded ZIP import details. Study entries include the Study Instance
+  UID, Patient ID, date and description. The summary also counts files without
+  a readable Study Instance UID.
+- **Inventory → Recovery inventory…** lists the supplied files and their
+  attachment IDs, sizes, checksums, preservation and display status, and
+  archive page and frame mappings.
+- **Inventory → Reference details…** on desktop and **References** in Chromium
+  show recorded reference statuses, target IDs, metadata paths, frames, candidate
+  attachments and duplicate SOP Instance UIDs.
+
+Select a source image to explore its DICOM frames. **Selected file metadata**
+shows the archive page number, baseline frame, and recorded display settings.
+Open the archive in a PDF reader to see its generated reference pages.
 Encapsulated PDF and structured reports open from the data list. **Page text**
 shows selectable text from a PDF report; it does not perform OCR.
 Raster image attachments open fitted to the available width and height, including
@@ -490,8 +498,8 @@ Drag to rotate, hold Shift while dragging to pan, or scroll to zoom. Use
 multiple surfaces, use the **Surface** menu to inspect them individually.
 The preview needs WebGL and reads the stored geometry, including legacy 16-bit
 and current 32-bit point indices. Surfaces with zero recommended opacity are shown opaque
-so they can be inspected. The 3D tab works with existing archives and leaves
-the PDF reference and downloadable original intact.
+so they can be inspected. The 3D view works with existing archives and supports
+downloading the original.
 
 Some pixel types, video and waveforms require other viewers.
 The viewer does not provide 3D reconstruction or calibrated measurements.

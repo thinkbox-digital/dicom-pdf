@@ -200,14 +200,9 @@ def navigation_checks(page, frame, entries):
     select(frame,entries,initial)
     expect(frame.locator('.series-card[aria-current="true"]')).to_have_count(1)
     assert set(frame.locator("#image-list option").evaluate_all("options=>options.map(option=>option.value)"))==set(original_options)
-    if entries[initial].get("referencePage"):
-        frame.locator("#show-pdf").click()
-        expect(frame.locator("#page-number")).to_have_value(str(entries[initial]["referencePage"]))
-        frame.locator("#show-image").click();loaded(frame,entries,initial)
-        expect(frame.locator('.series-card[aria-current="true"]')).to_have_count(1)
     return {"sourceOptionCount":len(original_options),"studyCount":frame.locator(".study-picker option:not(:disabled)").count(),
             "seriesCards":cards.count(),"thumbnailCount":len(thumbnails),"thumbnailBaselineUnchanged":True,
-            "cardSelectsOriginal":True,"nativeSelectionTracked":True,"pdfRoundtrip":True,
+            "cardSelectsOriginal":True,"nativeSelectionTracked":True,
             "searchPreservesSource":True if search_visible else "hidden for small series list","otherSourceCount":len(ancillary)}
 
 

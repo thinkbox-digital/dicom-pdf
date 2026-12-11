@@ -1,4 +1,4 @@
-# DICOM PDF Viewer — Chrome extension 0.100.0
+# DICOM PDF Viewer — Chrome extension 0.101.0
 
 The extension reads converted PDF packages locally and displays their unchanged
 2D image frames from CT/MR and other DICOM image-storage classes. It shares the pilot's PDF.js, native decoder,
@@ -22,31 +22,28 @@ rotation, pan, zoom and reset.
 4. Click the extension icon to open the viewer, then drop `target/viewer-test-pdfs/sample-images.pdf`
    onto the viewer or choose **Open PDF…**. A Loading… dialog stays visible until
    the PDF and initial image are ready, and closes if opening fails.
-5. Switch between **Image** and **PDF reference**, choose a source on the left,
-   or use the right pane for inventory, source fields, references and individual
-   attachment views/downloads. Both panes use chevrons to close and reopen them.
+5. Choose a source on the left or use the right pane for inventory, source fields,
+   references and individual attachment views/downloads. Both panes use chevrons
+   to close and reopen them.
    Selected file metadata opens a separate dialog from the first action in the
    right pane. Other supplied files, Inventory and References are collapsible;
    generated technical files remain hidden and recoverable as PDF
    attachments or through CLI extraction.
-   References are grouped by target at the bottom. PDF reference follows the
-   selected DICOM image's mapped page; PDF page navigation selects its original
-   when switching back. Use **Export metadata…** at the top right for selected/all
-   images and selected/all metadata fields.
+   References are grouped by target at the bottom. Use **Export metadata…** at
+   the top right for selected/all images and selected/all metadata fields.
    Brightness/contrast, zoom, pan and Reset affect the display only. Scroll to
    step through slices/frames; Ctrl+scroll or +/− zooms, and dragging pans. The
    position slider follows the current physical stack or multiframe original.
    The Window menu offers file-provided alternatives; Info toggles image overlays.
    **Save document XMP** is available inside **Export metadata…**.
 
-`target/dicom-pdf-chrome-0.100.0.zip` contains the same installable unpacked files.
+`target/dicom-pdf-chrome-0.101.0.zip` contains the same installable unpacked files.
 This pilot is not published or signed through the Chrome Web Store. Extract the
 ZIP before choosing Load unpacked; Chrome does not install that ZIP directly.
 
 PDF drops are handled inside the viewer page. The extension does not register
 as a browser-wide PDF handler or inject drop handlers into other pages. PDFs
-opened or dropped elsewhere continue to use normal browser handling. Ordinary
-PDFs explicitly opened inside this viewer display in its PDF reference tab.
+opened or dropped elsewhere continue to use normal browser handling.
 
 ## Explicit toolbar opening
 

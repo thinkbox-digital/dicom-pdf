@@ -63,11 +63,6 @@ def check_page(context, location, pdf, manifest, reader, report):
         page.wait_for_timeout(40);page.mouse.wheel(0,-120);selected(position)
         page.locator('#next-image').click();selected(position+1)
         page.locator('#previous-image').click();entry=selected(position)
-        page.locator('#show-pdf').click()
-        expect(page.locator('#page-number')).to_have_value(str(entry['referencePage']))
-        page.locator('#save-menu > summary').click();expect(page.locator('#save-view')).to_be_disabled()
-        page.keyboard.press('Escape')
-        page.locator('#show-image').click();selected(position)
         page.locator('#save-menu > summary').click()
         expect(page.locator('#save-view')).to_be_enabled()
         with page.expect_download() as event:page.locator('#save-view').click()
@@ -124,7 +119,7 @@ def check_page(context, location, pdf, manifest, reader, report):
             page.keyboard.press('Escape')
         assert not errors,errors
         assert not requests,requests
-        return {'passed':True,'sidebarSlices':len(indices),'oneSlicePerWheel':True,'pdfReferenceTracking':True,
+        return {'passed':True,'sidebarSlices':len(indices),'oneSlicePerWheel':True,
                 'originalByteExact':True,'selectedZipVerified':True,'saveMenuPng':True,'saveMenuKeyboard':True,'inventoryLineBreaks':True,'metadataDialog':True,
                 'responsiveWidths':[390,850,1440],'openPdfPicker':True,'pageErrors':len(errors),'httpRequests':len(requests)}
     finally:page.close()

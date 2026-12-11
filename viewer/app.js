@@ -14,6 +14,7 @@ import { createCompareView } from './compare-view.mjs';
 import { createDecodedImageCache } from './decoded-image-cache.mjs';
 import { createStackOrder, orderSourceIndices } from './stack-order.mjs';
 import {buildPaneInventory,initialDisplayCandidates} from './pane-inventory.mjs';
+import {declaredPdfa,readZipImportReceipt,recoveryFields,studyInventory} from './archive-inventory.mjs';
 import { readXmpInventory } from './xmp-metadata.mjs';
 import { imageOverlayContext } from './image-overlays.mjs';
 import { buildStackPosition, createStackScrubber } from './stack-position.mjs';
@@ -53,7 +54,7 @@ let entries = [], attachments = null, pdf = null, pdfSource = null, viewport, in
 let attachmentsByName=new Map(),sourceIndexByName=new Map(),referencesDirty=true;
 let selectedGeneration = 0, manifestVersion = 1, manifest = null, manifestBytes = null, selectedOriginal = null;
 let viewedFrame = 1;
-let nativeFallback = null, pdfMode = false, pageNumber = 1, pageRender = null, pageGeneration = 0;
+let nativeFallback = null;
 let previewGeneration = 0, previewCleanup = null, previewVisible = false, previewAbort = null;
 let previewSaveCopy=null;
 let metadataCache = new Map(), metadataSidecarPromise = null, exportGeneration = 0, exportRecords = [];
@@ -61,13 +62,14 @@ let metadataFieldPicker=null;
 let comparison=null;
 let paneInventory=null;
 const sourceOptions=new Map();
-let sourceListStack=null,deferredPdfSource=null;
+let sourceListStack=null;
 let xmpInventory=null,xmpFile=null,xmpError=null,xmpPromise=null;
 let overlayDisplay=null,overlaysEnabled=true,overlayRequest=null;
 let activeWindowRenderer=null,windowPresetModel=null,lastImageSelection=null;
 let stackOrder=null,displayLoading=false,pendingSelection=null,prefetchAbort=null,detailsTimer=null,detailEntry=null;
 let displayTail=Promise.resolve();
 let inputInventory = null, directoryInventory = null, inventoryProblems = [];
+let pdfaDeclaration = null, zipImport = null, zipImportUnavailable = false;
 let structureInventory=null;
 let navigation = null, initialInvert = false, selectionAbort = null, zipAbort = null;
 let attachmentChecks = new WeakMap(), originalStates = new Map();
@@ -102,7 +104,7 @@ engine.enableElement({viewportId: 'dicom', type: Enums.ViewportType.STACK, eleme
 viewport = engine.getViewport('dicom');
 const decodedFile=id=>files.peek(id)||comparison?.getDecoded(id)||(overlayDisplay?.id===id?overlayDisplay.decoded:null);
 const cornerstoneStack=createCornerstoneStackViewport({viewport,element:$('viewport'),events:Enums.Events,onNavigate:target=>{
-  if(pdfMode||previewVisible||target.generation!==generation)return;
+  if(previewVisible||target.generation!==generation)return;
   const retainedDisplay=captureDisplay();
   $('image-list').value=String(target.index);
   void openSelected(target.frame,{scrolling:true,retainedDisplay});
@@ -121,7 +123,7 @@ if($('comparison-pane'))comparison=createCompareView({engine,
     if($('compare-current'))$('compare-current').textContent=isOpen?'Replace pinned image':'Compare';
   }});
 function refreshSaveCopy(){
-  if($('save-view'))$('save-view').disabled=previewVisible?!previewSaveCopy:pdfMode||!imageControlsEnabled||!activeImageId;
+  if($('save-view'))$('save-view').disabled=previewVisible?!previewSaveCopy:!imageControlsEnabled||!activeImageId;
 }
 function enableControls(enabled) { imageControlsEnabled=enabled;controls.forEach(x => x.disabled = !enabled);refreshSaveCopy(); }
 function status(text) { $('status').textContent = text; }
@@ -226,8 +228,8 @@ function refreshImageOverlays(){
   if(!container)return;
   const display=overlayDisplay;
   const current=display&&activeImageId===display.id&&$('viewport').dataset.loadedAttachment===display.entry.attachment;
-  showGeometryWarning($('image-geometry-warning'),current&&!pdfMode&&!previewVisible?display.decoded:null);
-  container.hidden=!overlaysEnabled||!current||pdfMode||previewVisible;
+  showGeometryWarning($('image-geometry-warning'),current&&!previewVisible?display.decoded:null);
+  container.hidden=!overlaysEnabled||!current||previewVisible;
   if(container.hidden)return;
   const order=stackIndices(display.index),position=order.indexOf(display.index),range=viewport.getProperties().voiRange;
   const window=activeWindowRenderer?.image===display.decoded.image?activeWindowRenderer.renderer.getWindow()
@@ -252,7 +254,7 @@ for(const event of [Enums.Events.CAMERA_MODIFIED,Enums.Events.VOI_MODIFIED,Enums
 }
 const mainGestures=bindCornerstoneGestures({element:$('viewport'),viewport,engine,
   ready:()=>!!activeImageId&&!!initialWindow&&!displayLoading,
-  scrollReady:event=>canUseNativeStackScroll()&&!pdfMode&&!previewVisible&&!event.ctrlKey});
+  scrollReady:event=>canUseNativeStackScroll()&&!previewVisible&&!event.ctrlKey});
 const viewControls = createViewControls({viewport,element:$('viewport'),onCancelGesture:()=>mainGestures.cancel(),
   fitCamera:()=>fitImageToViewport(viewport,decodedFile(activeImageId)?.image),
   ready:()=>!!activeImageId && !!initialWindow && !displayLoading,sourceInvert:()=>initialInvert,
@@ -339,8 +341,10 @@ function details(entry,{force=false}={}) {
     detailsTimer=setTimeout(()=>{if(detailEntry===entry)details(entry,{force:true});},150);
     return;
   }
+  renderMetadataFields(fields, selectedOriginalValues(entry));
+}
+function renderMetadataFields(fields, values) {
   fields.replaceChildren();
-  const values = selectedOriginalValues(entry);
   for (const [key,value] of Object.entries(values)) {
     const term = document.createElement('dt'), description = document.createElement('dd');
     term.textContent = key; description.textContent = value == null ? 'Not supplied' : String(value);
@@ -372,7 +376,7 @@ function renderSelectedReferences(entry, dialog) {
       const selection = selectedGeneration;
       dialog.close();
       try {
-        if (pdfMode || previewVisible) await showMode('image',{reopenContent:false});
+        if (previewVisible) await showImage({reopenContent:false});
         if (documentGeneration !== generation || selection !== selectedGeneration) return;
         $('image-list').value = String(index);
         await openSelected(frame);
@@ -447,7 +451,7 @@ async function previewAttachment(file, source, kind, signal) {
   if (documentGeneration !== generation || selection !== previewGeneration || signal?.aborted) return;
   if (kind === 'dicom') {
     $('image-list').value = String(entries.indexOf(source));
-    await showMode('image',{reopenContent:false});
+    await showImage({reopenContent:false});
     await openSelected();
     return;
   }
@@ -481,26 +485,23 @@ async function previewAttachment(file, source, kind, signal) {
   const isCurrent = () => request === previewGeneration && documentGeneration === generation && !signal?.aborted;
   previewVisible = true;
   refreshSaveCopy();
-  ++pageGeneration;
-  pageRender?.cancel();
-  $('image-view').hidden = true; $('pdf-view').hidden = true; $('attachment-view').hidden = false;
+  $('image-view').hidden = true; $('attachment-view').hidden = false;
   if(kind==='surface-segmentation'){
     $('show-image').setAttribute('aria-controls','attachment-view');
     $('show-image').setAttribute('aria-selected','true');
-    $('show-pdf').setAttribute('aria-selected','false');
     $('attachment-view').setAttribute('aria-labelledby','show-image');
     $('close-attachment').hidden=true;
     $('attachment-title').textContent=previewName;
     try{
       previewCleanup=renderSurfaceSegmentation($('attachment-content'),specialized);
     }catch(error){
-      await showMode('image',{reopenContent:false});
+      await showImage({reopenContent:false});
       throw Object.assign(error,{code:'SURFACE_RENDER_UNAVAILABLE'});
     }
     status('Surface segmentation'+(result.verified?' · original SHA-256 verified.':'.'));
     return true;
   }
-  $('show-image').setAttribute('aria-selected','false'); $('show-pdf').setAttribute('aria-selected','false');
+  $('show-image').setAttribute('aria-selected','false');
   $('show-attachment').hidden = false; $('show-attachment').setAttribute('aria-selected','true');
   $('attachment-title').textContent = `${file.filename}${source ? ` · ${source.sourcePath}` : ''}`;
   if(kind==='rt-dose'){
@@ -597,20 +598,79 @@ function renderPackageFiles(list,items){
 }
 function updateInventorySummary() {
   const displayed = entries.filter(e=>e.status === 'rendered').length;
+  const rejected = entries.filter(e=>e.displayRejected === true).length;
   const images = entries.filter((_entry,index)=>['dicom-image','image'].includes(paneInventory?.byIndex.get(index)?.kind));
   const opened = images.filter(e=>originalStates.get(e.attachment)?.display === 'displayed').length;
   const unavailable = images.filter(e=>['failed','unsupported'].includes(originalStates.get(e.attachment)?.display)).length;
   const matched = entries.filter(e=>originalStates.get(e.attachment)?.integrity === 'matched').length;
   if ($('image-count')) $('image-count').textContent = String(paneInventory?.dataIndices.length||0);
   if ($('inventory-summary')) $('inventory-summary').textContent = manifest
-    ? [`${entries.length} supplied files\n${entries.filter(e=>!!attachment(e.attachment)).length} embedded originals\n${displayed} PDF previews`,
+    ? [`${entries.length} supplied files\n${entries.filter(e=>attachment(e.attachment)?.embedded === true).length} embedded originals\n${displayed} PDF previews${manifestVersion === 2 ? `\n${rejected} rejected for PDF display` : ''}`,
       `Interactive images:\n${opened} opened\n${unavailable} unavailable\n${images.length-opened-unavailable} not checked`,
       `${matched} originals match recorded checksums.\n${paneInventory?.otherSuppliedIndices.length||0} other supplied files.`].join('\n\n')
     : 'No DICOM manifest.';
 }
+function renderArchiveSummary() {
+  const section = $('archive-summary-section');
+  if (!section?.open || !manifest) return;
+  const {studies,unassigned} = studyInventory(manifest.images);
+  const role = {'archival-master':'Archival master (caller declaration)',
+    'deidentified-copy':'De-identified copy (caller declaration)'}[manifest.sourceRole];
+  renderMetadataFields($('archive-summary-fields'), {
+    'Archive profile':[manifest.profile,manifest.profileVersion].filter(Boolean).join(' ') || 'Legacy DICOM archive',
+    'Source role':role || 'Not recorded',
+    'Declared PDF/A':pdfaDeclaration || 'Not recorded',
+    'Files without a readable Study UID':unassigned,
+    ...(zipImport ? {
+      'ZIP import':zipImport.sourceName,
+      'ZIP container bytes':zipImport.sourceBytes,
+      'ZIP container SHA-256':zipImport.sourceSha256,
+      'Preserved ZIP members':`${zipImport.memberCount} under ${zipImport.memberRoot}`,
+      'ZIP container embedded':'No',
+    } : zipImportUnavailable ? {'ZIP import receipt':'Unavailable'} : {}),
+  });
+  const studyList = $('archive-studies');
+  studyList.replaceChildren();
+  for (const [uid,variants] of studies) {
+    const group = document.createElement('li');
+    const heading = document.createElement('strong');
+    heading.textContent = `Study UID ${uid}`;
+    group.append(heading);
+    for (const [patient,date,description] of variants.values()) {
+      const values = document.createElement('dl');
+      values.className = 'metadata-fields';
+      renderMetadataFields(values, {'Patient ID':patient,'Study date':date,'Study description':description});
+      group.append(values);
+    }
+    studyList.append(group);
+  }
+}
+$('archive-summary-section')?.addEventListener('toggle',renderArchiveSummary);
+
+function showRecoveryRecord() {
+  const entry = manifest?.images[$('recovery-source').selectedIndex];
+  if (!entry) return;
+  renderMetadataFields($('recovery-fields'),recoveryFields(entry,attachment(entry.attachment)?.embedded === true,manifestVersion));
+}
+$('show-recovery-inventory')?.addEventListener('click',()=>{
+  if (!manifest?.images.length) return;
+  const source = $('recovery-source');
+  const options = document.createDocumentFragment();
+  for (const [index,entry] of manifest.images.entries()) options.append(new Option(entry.sourcePath || entry.attachment,String(index)));
+  source.replaceChildren(options);
+  source.selectedIndex = Math.max(0, manifest.images.findIndex(entry=>entry.attachment===entries[selectedSourceIndex()]?.attachment));
+  showRecoveryRecord();
+  $('recovery-inventory-dialog').showModal();
+});
+$('recovery-source')?.addEventListener('change',showRecoveryRecord);
+$('close-recovery-inventory')?.addEventListener('click',()=>$('recovery-inventory-dialog').close());
+
 function packageDetails() {
   packageFiles();
   updateInventorySummary();
+  $('archive-summary-section').hidden = !manifest;
+  $('show-recovery-inventory').hidden = !manifest?.images.length;
+  renderArchiveSummary();
   referencesDirty=true;
   if($('references-section')?.open)renderReferences();
 }
@@ -663,7 +723,12 @@ function renderReferences(){
         for (const occurrence of items) {
           const path = document.createElement('li');
           path.textContent = `${occurrence.sequencePath || 'DICOM reference'}${occurrence.frames?.length ? ` · frame ${occurrence.frames.join(', ')}` : ''}`;
-          if (occurrence.reason) path.textContent += ` · ${occurrence.reason}`;
+          if (occurrence.reason) path.append(` · ${occurrence.reason}`);
+          if (Array.isArray(occurrence.resolvedAttachments)) {
+            const candidates = document.createElement('p');
+            candidates.textContent = `Candidate attachment IDs: ${occurrence.resolvedAttachments.join(', ') || 'None recorded'}`;
+            path.append(candidates);
+          }
           paths.append(path);
         }
         sourceItem.append(paths); sourceList.append(sourceItem);
@@ -687,17 +752,32 @@ function renderReferences(){
   }
   if ($('reference-help')) {
     const absent = [...groups.values()].filter(refs=>refs[0].status === 'missing').length;
-    $('reference-help').textContent = `${absent} referenced object${absent === 1 ? '' : 's'} absent from the supplied files. These metadata links do not mean supplied images were lost. Repeated links are grouped by target and status.${inventoryProblems.length ? ' Supplemental inventory coverage is incomplete; see diagnostics below.' : ''}`;
+    const explicit = manifest?.references;
+    const counts = Array.isArray(explicit) ? `${explicit.length} explicit references · ${explicit.filter(ref=>ref.status !== 'resolved').length} unresolved. ` : '';
+    $('reference-help').textContent = `${counts}${absent} referenced object${absent === 1 ? '' : 's'} absent from the supplied files. Repeated links are grouped by target and status.${inventoryProblems.length ? ' Supplemental inventory coverage is incomplete; see diagnostics below.' : ''}`;
   }
 }
 async function readSupplementaryInventories(documentGeneration) {
-  for (const name of ['dicom-validation.json','dicom-directory.json','dicom-structure.json']) {
-    const file=attachment(name); if (!file) continue;
+  for (const name of ['import-source.json','dicom-validation.json','dicom-directory.json','dicom-structure.json']) {
+    const file=attachment(name);
+    if (!file) {
+      if (name==='import-source.json' && manifest.artifactSha256?.[name]) zipImportUnavailable=true;
+      continue;
+    }
     try {
       if (!manifest.artifactSha256?.[name]) throw new Error('No manifest SHA-256 for this inventory');
+      if (name === 'import-source.json') {
+        const observed = await file.readDigest();
+        if (documentGeneration !== generation) return;
+        if (!observed || observed.size > 64 * 1024) throw new Error('ZIP import receipt exceeds its supported size.');
+      }
       const {bytes}=await checkedAttachment(file,null,'inventory');
       const value=readJson(bytes,'Supplementary inventory');
       if (documentGeneration !== generation) return;
+      if (name === 'import-source.json') {
+        zipImport = readZipImportReceipt(value);
+        continue;
+      }
       if (value.schemaVersion !== 1 && !(name==='dicom-validation.json'&&value.schemaVersion===2)) throw new Error('Unsupported inventory schema version');
       if (name === 'dicom-validation.json') {
         if (!Array.isArray(value.images) || value.images.length !== entries.length) throw new Error('Invalid source count');
@@ -715,7 +795,9 @@ async function readSupplementaryInventories(documentGeneration) {
         directoryInventory=value;
       }
     } catch (error) {
-      if (documentGeneration === generation) inventoryProblems.push(`${name} could not be assessed: ${error.message}`);
+      if (documentGeneration !== generation) return;
+      if (name === 'import-source.json') zipImportUnavailable = true;
+      else inventoryProblems.push(`${name} could not be assessed: ${error.message}`);
     }
   }
 }
@@ -755,10 +837,10 @@ async function saveOriginalsZip() {
 }
 async function saveViewCopy() {
   if(previewVisible){await previewSaveCopy?.();return;}
-  if(pdfMode||!imageControlsEnabled||!activeImageId)return;
+  if(!imageControlsEnabled||!activeImageId)return;
   const documentGeneration=generation,selection=selectedGeneration;
   await cine.pauseAndWait();
-  if(documentGeneration!==generation||selection!==selectedGeneration||!activeImageId||cine.playing||pdfMode||previewVisible)return;
+  if(documentGeneration!==generation||selection!==selectedGeneration||!activeImageId||cine.playing||previewVisible)return;
   // Wait for the pixels to catch up with any just-changed window or camera
   // before baking the current information into the viewing copy.
   await new Promise((resolve,reject)=>{
@@ -767,7 +849,7 @@ async function saveViewCopy() {
     const timeout=setTimeout(()=>{element.removeEventListener(Enums.Events.IMAGE_RENDERED,finish);reject(new Error('The view could not be rendered for export.'));},2000);
     element.addEventListener(Enums.Events.IMAGE_RENDERED,finish);viewport.render();
   });
-  if(documentGeneration!==generation||selection!==selectedGeneration||!activeImageId||pdfMode||previewVisible)return;
+  if(documentGeneration!==generation||selection!==selectedGeneration||!activeImageId||previewVisible)return;
   if(viewport.getCurrentImageId()!==activeImageId)throw new Error('The displayed frame is still changing. Select the frame again before saving a copy.');
   const source=viewport.getCanvas();
   if(!source.width||!source.height||source.width*(source.height+36)>16*1024*1024)throw new Error('This view is too large to save; reduce the window size and try again.');
@@ -789,7 +871,7 @@ async function saveViewCopy() {
   context.fillStyle='#fff';context.font='14px sans-serif';
   context.fillText(`Viewing copy · frame ${viewedFrame} · ${viewport.getRotation()}°${viewport.getProperties().invert!==initialInvert?' · inverted':''} · original unchanged`,12,source.height+23);
   const blob=await new Promise(resolve=>copy.toBlob(resolve,'image/png'));
-  if(documentGeneration!==generation||selection!==selectedGeneration||pdfMode||previewVisible)return;
+  if(documentGeneration!==generation||selection!==selectedGeneration||previewVisible)return;
   if(!blob)throw new Error('The browser could not save this view.');
   download(blob,'dicom-view-copy.png','image/png');status('Saved a PNG viewing copy with the current adjustments. The original DICOM is unchanged.');
 }
@@ -921,88 +1003,19 @@ function saveMetadataCsv() {
   $('metadata-export-dialog').close();
   status(`Exported metadata from ${rows.length} source file${rows.length === 1 ? '' : 's'} to ${filename}.`);
 }
-function setPdfControls() {
-  const count = pdf?.numPages || 0;
-  if ($('page-number')) { $('page-number').value = String(pageNumber); $('page-number').max = String(count); $('page-number').disabled = !count; }
-  if ($('page-count')) $('page-count').textContent = `of ${count}`;
-  if ($('previous-page')) $('previous-page').disabled = !count || pageNumber <= 1;
-  if ($('next-page')) $('next-page').disabled = !count || pageNumber >= count;
-  if ($('show-pdf')) $('show-pdf').disabled = !count;
-}
-async function renderPdfPage() {
-  if (!pdf || !$('pdf-canvas') || !pdfMode) return;
-  const renderGeneration = ++pageGeneration, documentGeneration = generation, document = pdf;
-  if (pageRender) { pageRender.cancel(); try { await pageRender.promise; } catch {} }
-  const page = await document.getPage(pageNumber);
-  if (renderGeneration !== pageGeneration || documentGeneration !== generation || !pdfMode) return;
-  const available = Math.max(200, $('pdf-view').clientWidth - 40);
-  const natural = page.getViewport({scale:1});
-  const fitted = Math.min(2, available/natural.width);
-  const scale = referenceScale(fitted,natural);
-  const viewport = page.getViewport({scale});
-  const canvas = $('pdf-canvas'); canvas.width = Math.ceil(viewport.width); canvas.height = Math.ceil(viewport.height);
-  canvas.style.width = `${viewport.width}px`; canvas.style.height = `${viewport.height}px`;
-  pageRender = page.render({canvasContext:canvas.getContext('2d'),viewport});
-  try { await pageRender.promise; }
-  catch (e) { if (e.name !== 'RenderingCancelledException') throw e; }
-}
-async function showMode(mode,{reopenContent=true}={}) {
-  if(mode!=='image'){cine.stop();stackScrubber.cancel();}
-  if (!$('pdf-view')) return;
-  const enteringPdf = mode === 'pdf' && (!pdfMode || previewVisible);
-  const returningFromPdf = mode === 'image' && pdfMode && !previewVisible;
-  const mappedIndex = returningFromPdf ? entries.findIndex(entry=>entry.referencePage === pageNumber) : -1;
+async function showImage({reopenContent=true}={}) {
   closeAttachmentPreview();
-  if (enteringPdf) {
-    const entry = entries[selectedSourceIndex()];
-    if (Number.isInteger(entry?.referencePage) && entry.referencePage>=1 && entry.referencePage<=pdf?.numPages) pageNumber = entry.referencePage;
-    if(pendingSelection)deferredPdfSource=selectedSourceIndex();
-    ++selectedGeneration;selectionAbort?.abort();cancelImageDecodes();
-    displayLoading=false;pendingSelection=null;$('viewport').setAttribute('aria-busy','false');
-    if($('download-original'))$('download-original').disabled=!attachment(entry?.attachment);
-    if($('export-csv'))$('export-csv').disabled=!entries.length;
-  }
-  pdfMode = mode === 'pdf';
-  if ($('image-view')) $('image-view').hidden = pdfMode;
-  $('viewport').hidden = pdfMode; $('controls').hidden = pdfMode; $('pdf-view').hidden = !pdfMode;
-  if ($('show-image')) $('show-image').setAttribute('aria-selected', String(!pdfMode));
-  if ($('show-pdf')) $('show-pdf').setAttribute('aria-selected', String(pdfMode));
-  if (pdfMode) {
-    setPdfControls(); await renderPdfPage();
-    const entry = entries[selectedSourceIndex()];
-    if (entry) {
-      const frame=entry.sourceFrame||1;
-      const frameStatus=sourceViewKind(selectedSourceIndex())==='surface-segmentation'?'':` · source frame ${frame}${viewedFrame!==frame?` (interactive image was on frame ${viewedFrame})`:''}`;
-      status(`${entry.sourcePath || entry.attachment} · PDF reference page ${pageNumber}${frameStatus}.`);
-    }
-  }
-  else {
-    ++pageGeneration; if (pageRender) pageRender.cancel(); engine.resize(true,true);
-    if (reopenContent && isDataIndex(mappedIndex) && mappedIndex !== selectedSourceIndex()) {
-      $('image-list').value = String(mappedIndex); await openSelected();
-    } else if(reopenContent&&deferredPdfSource!==null){
-      const index=deferredPdfSource;deferredPdfSource=null;
-      if(!activeImageId||overlayDisplay?.index!==index||selectedOriginal?.entry!==entries[index])await openSelected();
-      else {enableControls(true);viewport.render();}
-    } else if (reopenContent && canDisplay(entries[selectedSourceIndex()]||{}) && lastImageSelection?.index===selectedSourceIndex()
-      && (!activeImageId||overlayDisplay?.index!==lastImageSelection.index||overlayDisplay?.frame!==lastImageSelection.frame)) {
-      await openSelected(lastImageSelection.frame,{scrolling:true});
-    } else if (reopenContent && !activeImageId && FILE_PREVIEWS.has(sourceViewKind(selectedSourceIndex()))) {
-      await openSelected();
-    } else if (activeImageId) viewport.render();
-  }
-  refreshImageOverlays();refreshSaveCopy();
-}
-async function navigatePdfPage(number) {
-  if (!pdf || !Number.isInteger(number) || number<1 || number>pdf.numPages) { setPdfControls(); return; }
-  pageNumber = number; setPdfControls();
-  const mappedIndex = entries.findIndex(entry=>entry.referencePage === pageNumber);
-  // Summary and inventory pages keep the last selected original. Reference pages
-  // select their mapped original; retaining the same original preserves its frame/adjustments.
-  if (isDataIndex(mappedIndex) && mappedIndex !== selectedSourceIndex()) {
-    $('image-list').value = String(mappedIndex);
+  $('image-view').hidden = false;
+  $('show-image').setAttribute('aria-selected','true');
+  engine.resize(true,true);
+  const index = selectedSourceIndex();
+  if (reopenContent && canDisplay(entries[index]||{}) && lastImageSelection?.index===index
+    && (!activeImageId||overlayDisplay?.index!==index||overlayDisplay?.frame!==lastImageSelection.frame)) {
+    await openSelected(lastImageSelection.frame,{scrolling:true});
+  } else if (reopenContent && !activeImageId && FILE_PREVIEWS.has(sourceViewKind(index))) {
     await openSelected();
-  } else await renderPdfPage();
+  } else if (activeImageId) viewport.render();
+  refreshImageOverlays();refreshSaveCopy();
 }
 function hasLutPreviewRejection(entry) {
   return entry.reason==='Modality/VOI/presentation LUT sequences are not implemented; original preserved';
@@ -1122,21 +1135,8 @@ async function openSelected(sourceFrame = null,{playback=false,scrolling=false,s
   if(!entry){externalSignal?.removeEventListener('abort',cancel);return false;}
   refreshSourceList(selectedIndex);
   navigation?.updateSelection(selectedIndex);
-  if(pdfMode&&!previewVisible){
-    deferredPdfSource=selectedIndex;
-    cancelImageDecodes();
-    displayLoading=false;pendingSelection=null;$('viewport').setAttribute('aria-busy','false');
-    if(Number.isInteger(entry.referencePage))pageNumber=entry.referencePage;
-    setPdfControls();details(entry);
-    if($('download-original'))$('download-original').disabled=!attachment(entry.attachment);
-    if($('export-csv'))$('export-csv').disabled=false;
-    status(`${entry.sourcePath||entry.attachment} · PDF reference page ${pageNumber}`);
-    try{await renderPdfPage();return true;}
-    finally{externalSignal?.removeEventListener('abort',cancel);}
-  }
-  deferredPdfSource=null;
   const requestedFrame = Number.isInteger(sourceFrame) ? sourceFrame : entry?.sourceFrame || 1;
-  const retain=!!activeImageId&&!!initialWindow&&!pdfMode&&!previewVisible&&canDisplay(entry);
+  const retain=!!activeImageId&&!!initialWindow&&!previewVisible&&canDisplay(entry);
   if(!playback){
     if(retain){enableControls(false);viewControls.cancelGesture();if($('download-original'))$('download-original').disabled=true;}
     else {
@@ -1152,7 +1152,6 @@ async function openSelected(sourceFrame = null,{playback=false,scrolling=false,s
   const keep=new Set([frameId(documentGeneration,selectedIndex,requestedFrame),...adjacentFrames(selectedIndex,requestedFrame).map(next=>frameId(documentGeneration,next.index,next.frame))]);
   cancelImageDecodes(keep);
   if(!playback&&canDisplay(entry))for(const id of ['previous-image','next-image'])if($(id))$(id).disabled=false;
-  if (Number.isInteger(entry.referencePage)) { pageNumber = entry.referencePage; setPdfControls(); }
   let openedOriginal=null;
   try {
     if (selection !== selectedGeneration || documentGeneration !== generation || signal.aborted) return;
@@ -1170,7 +1169,7 @@ async function openSelected(sourceFrame = null,{playback=false,scrolling=false,s
       if ($('download-original')) $('download-original').disabled = false;
       const kind=sourceViewKind(selectedIndex);
       if (FILE_PREVIEWS.has(kind)) {
-        if(!pdfMode && $('attachment-view')) {
+        if($('attachment-view')) {
           const shown=await previewAttachment(original,entry,kind,signal);
           if(selection!==selectedGeneration||documentGeneration!==generation||signal.aborted)return false;
           if(kind==='surface-segmentation'&&shown===undefined)return false;
@@ -1244,7 +1243,7 @@ async function openSelected(sourceFrame = null,{playback=false,scrolling=false,s
     $('viewport').dataset.loadedAttachment = entry.attachment;
     overlayDisplay={id:imageId,entry,index:selectedIndex,frame:requestedFrame,decoded,points:overlayPixelPoints()};
     refreshImageOverlays();refreshStackPosition();
-    if(!pdfMode&&!previewVisible)prefetchFrames(selectedIndex,requestedFrame);
+    if(!previewVisible)prefetchFrames(selectedIndex,requestedFrame);
     return true;
     });
     displayTail=rendering.then(()=>{},()=>{});return await rendering;
@@ -1277,9 +1276,9 @@ async function rejectOrdinaryPdf(fallback) {
 async function resetDocument({name,fallback=null}) {
   cornerstoneStack.clear();
   archiveVerification.reset();
-  const thisGeneration = ++generation; ++selectedGeneration; ++pageGeneration;
+  const thisGeneration = ++generation; ++selectedGeneration;
   cine.stop();
-  stackScrubber.cancel();lastImageSelection=null;deferredPdfSource=null;
+  stackScrubber.cancel();lastImageSelection=null;
   cancelImageDecodes();decoding.clear();stackOrder?.clear();stackOrder=null;
   clearTimeout(detailsTimer);detailEntry=null;
   selectionAbort?.abort();zipAbort?.abort();decoder.clear();navigation?.destroy();navigation=null;
@@ -1291,12 +1290,21 @@ async function resetDocument({name,fallback=null}) {
   $('metadata-export-dialog')?.close();
   $('metadata-section')?.close();
   $('originals-export-dialog')?.close();
+  $('recovery-inventory-dialog')?.close();
+  $('recovery-source')?.replaceChildren();
+  $('recovery-fields')?.replaceChildren();
   clearDisplay(); $('image-list').replaceChildren();sourceOptions.clear();sourceListStack=null; details(null);
   entries = []; setAttachments(null); manifest = null; manifestBytes = null; pdfSource=null; nativeFallback = fallback; paneInventory=null;
   sourceIndexByName.clear();referencesDirty=true;$('references-list')?.replaceChildren();
   delete $('viewport').dataset.inputKind;
   xmpInventory=null;xmpFile=null;xmpError=null;xmpPromise=null;
   inputInventory=null;directoryInventory=null;inventoryProblems=[];
+  pdfaDeclaration=null;zipImport=null;zipImportUnavailable=false;
+  $('archive-summary-section').hidden=true;
+  $('archive-summary-section').open=false;
+  $('archive-summary-fields')?.replaceChildren();
+  $('archive-studies')?.replaceChildren();
+  $('show-recovery-inventory').hidden=true;
   structureInventory=null;
   if ($('export-csv')) $('export-csv').disabled = true;
   if ($('export-originals')) $('export-originals').disabled = true;
@@ -1306,9 +1314,7 @@ async function resetDocument({name,fallback=null}) {
   status('Opening DICOM PDF…');
   emptyState('Opening DICOM PDF…','Reading the selected PDF locally.');
   const previousPdf = pdf; pdf = null;
-  if (pageRender) { pageRender.cancel(); pageRender = null; }
-  pageNumber = 1; setPdfControls();
-  await showMode('image',{reopenContent:false});
+  await showImage({reopenContent:false});
   if (previousPdf) await previousPdf.destroy();
   if (thisGeneration !== generation) return false;
   files.clear();
@@ -1316,7 +1322,6 @@ async function resetDocument({name,fallback=null}) {
   return thisGeneration;
 }
 
-let referenceScale = fitted=>fitted;
 export const readerHost = {
   version: 1,
   open(file) {
@@ -1326,8 +1331,7 @@ export const readerHost = {
     beginInputRequest();
     await resetDocument({name:'No PDF open'});
   },
-  configure({scaleReference,offline}) {
-    if (scaleReference) referenceScale = scaleReference;
+  configure({offline}) {
     if (offline) archiveVerification.requireOffline();
   },
 };
@@ -1450,6 +1454,7 @@ async function readPdfMetadata(documentGeneration){
   try{
     const result=await pdf.getMetadata();
     if(documentGeneration!==generation)return;
+    pdfaDeclaration=declaredPdfa(result.metadata);
     const raw=result.metadata?.getRaw();
     if(typeof raw==='string'&&raw){
       xmpFile={filename:'document-metadata.xmp',content:new TextEncoder().encode(raw),
@@ -1508,9 +1513,9 @@ async function activateSources(thisGeneration) {
   }
   refreshSourceList();
   if (!entries.length) throw new Error('The manifest contains no source images.');
-  packageDetails(); setPdfControls();
+  packageDetails();
   if ($('download-manifest')) $('download-manifest').disabled = false;
-  await showMode('image',{reopenContent:false});
+  await showImage({reopenContent:false});
   const sourceIndices=[...$('image-list').options].map(option=>Number(option.value));
   const choices=initialDisplayCandidates(sourceIndices,index=>canDisplay(entries[index]),
     index=>needsOriginalDecodeProbe(entries[index]),index=>FILE_PREVIEWS.has(sourceViewKind(index)));
@@ -1537,7 +1542,7 @@ function activateNavigation(thisGeneration){
     isCurrent:()=>thisGeneration===generation,
     onSelect:async index=>{
       $('image-list').value=String(index);
-      if(previewVisible) await showMode('image',{reopenContent:false});
+      if(previewVisible) await showImage({reopenContent:false});
       await openSelected();
     },
     getThumbnail:async(entry,index,{signal})=>{
@@ -1552,7 +1557,7 @@ function activateNavigation(thisGeneration){
     }});
   navigation?.updateSelection(selectedSourceIndex());
 }
-$('image-list').addEventListener('change',async()=>{try {if(previewVisible)await showMode('image',{reopenContent:false});await openSelected();}catch(error){fail(error);}});
+$('image-list').addEventListener('change',async()=>{try {if(previewVisible)await showImage({reopenContent:false});await openSelected();}catch(error){fail(error);}});
 $('frame-number')?.addEventListener('change',()=>{const value=Number($('frame-number').value);if(Number.isInteger(value) && value>=1 && value<=Number($('frame-number').max))openSelected(value);});
 $('stack-position')?.addEventListener('input',()=>{
   cine.stop();stackScrubber.input(Number($('stack-position').value));refreshStackPosition();
@@ -1611,12 +1616,8 @@ document.addEventListener('fullscreenchange',()=>{
 });
 $('show-image')?.addEventListener('click',()=>{
   if(previewVisible&&$('show-image').getAttribute('aria-controls')==='attachment-view')return;
-  showMode('image').catch(fail);
+  showImage().catch(fail);
 });
-$('show-pdf')?.addEventListener('click',()=>showMode('pdf').catch(fail));
-$('previous-page')?.addEventListener('click',()=>navigatePdfPage(pageNumber-1).catch(fail));
-$('next-page')?.addEventListener('click',()=>navigatePdfPage(pageNumber+1).catch(fail));
-$('page-number')?.addEventListener('change',()=>navigatePdfPage(Number($('page-number').value)).catch(fail));
 function paneVisible(side,visible) {
   const navigation = side === 'navigation';
   const pane = navigation ? document.querySelector('.source-panel') : $('details-panel');
@@ -1630,7 +1631,6 @@ function paneVisible(side,visible) {
   if (show) { show.hidden = visible; show.setAttribute('aria-expanded',String(visible)); }
   if (hide) hide.setAttribute('aria-expanded',String(visible));
   if(restoreFocus)(visible?hide:show)?.focus({preventScroll:true});
-  if (pdfMode && !previewVisible) renderPdfPage().catch(fail);
 }
 $('toggle-navigation')?.addEventListener('click',()=>paneVisible('navigation',false));
 $('show-navigation')?.addEventListener('click',()=>paneVisible('navigation',true));
@@ -1639,8 +1639,8 @@ $('show-details')?.addEventListener('click',()=>paneVisible('details',true));
 $('close-attachment')?.addEventListener('click',()=>{
   const kind=sourceViewKind(selectedSourceIndex());
   const specialized=SPECIALIZED_PREVIEWS.has(kind);
-  showMode(pdfMode?'pdf':'image',{reopenContent:!specialized}).then(()=>{
-    if(!pdfMode&&specialized&&!previewVisible)emptyState('File preview closed','Select a source file to open its preview.');
+  showImage({reopenContent:!specialized}).then(()=>{
+    if(specialized&&!previewVisible)emptyState('File preview closed','Select a source file to open its preview.');
   }).catch(fail);
 });
 $('export-csv')?.addEventListener('click',()=>openMetadataExport().catch(fail));
@@ -1717,7 +1717,7 @@ function canUseNativeStackScroll(){
 $('viewport').addEventListener('wheel',e=>{
   if (!entries.length) return;
   e.preventDefault();
-  if (pdfMode||previewVisible||!canDisplay(entries[selectedSourceIndex()]||{})||!e.deltaY) {e.stopImmediatePropagation();return;}
+  if (previewVisible||!canDisplay(entries[selectedSourceIndex()]||{})||!e.deltaY) {e.stopImmediatePropagation();return;}
   if (e.ctrlKey) { e.stopImmediatePropagation();viewControls.zoom(e.deltaY<0?1.1:1/1.1);return; }
   if (e.timeStamp-lastWheelStep < 32) {e.stopImmediatePropagation();return;}
   lastWheelStep=e.timeStamp;
@@ -1733,9 +1733,9 @@ $('viewport').addEventListener('keydown',event=>{
   }
 });
 new ResizeObserver(()=>{if($('viewport').clientWidth && $('viewport').clientHeight){engine.resize(true,true);if(activeImageId)viewport.render();}}).observe($('viewport'));
-enableControls(false); setPdfControls();
+enableControls(false);
 bindLocalInputs({loadPdf:loadPdfBytes,onError:status});
-bindPaneResizing({onCommit:()=>{if(pdfMode&&!previewVisible)renderPdfPage().catch(fail);}});
+bindPaneResizing();
 const narrowLayout=matchMedia('(max-width:850px)');
 const collapseMetadataOnNarrow=()=>{if(narrowLayout.matches)paneVisible('details',false);};
 narrowLayout.addEventListener('change',collapseMetadataOnNarrow);

@@ -128,13 +128,6 @@ def check_mesh(page, entry, original, image_pdf):
     page.mouse.wheel(0, -120)
     assert scene_pixels(page, capture(page, canvas))['foreground'] > foreground, 'Wheel did not zoom in'
 
-    page.locator('#show-pdf').click()
-    expect(page.locator('#pdf-canvas')).to_be_visible()
-    expect(page.locator('#page-number')).to_have_value(str(entry['referencePage']))
-    expect(mesh).to_be_hidden()
-    page.locator('#show-image').click()
-    expect(canvas).to_be_visible(timeout=30000)
-    assert scene_pixels(page, capture(page, canvas))['foreground'] > 1000, 'Surface did not render on return from PDF'
     check_original(page, original)
 
     open_archive(page, image_pdf)
@@ -142,7 +135,7 @@ def check_mesh(page, entry, original, image_pdf):
     expect(page.locator('#reset')).to_be_enabled()
     expect(page.locator('#show-image')).to_have_text('DICOM image')
     expect(mesh).to_have_count(0)
-    return {'foregroundPixels': foreground, 'orbitPanZoomReset': True, 'pdfReferenceReturn': True,
+    return {'foregroundPixels': foreground, 'orbitPanZoomReset': True,
             'originalByteExact': True, 'imageArchiveAfterSurface': True}
 
 
