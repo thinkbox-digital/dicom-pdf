@@ -1,10 +1,11 @@
 # Archival DICOM in PDF/A
 
+> [!NOTE]
+> **This code was developed with AI.**
+
 Medical imaging is increasingly digital, yet patients often receive images that require specialized software, proprietary viewers, or access to systems that may not remain available.
 
 This project creates portable, self-contained PDF/A-4f archives for long-term preservation and patient access. Original DICOM files and metadata remain unchanged, alongside readable reference images, organized study information, and instructions for recovering the original medical data. Read the PDF pages in an ordinary reader or open the archive in the desktop viewer or Chrome extension for interactive access.
-
-The source code for this project was created with the assistance of AI coding tools.
 
 To view a converted DICOM archive, choose **Open PDF…** or drop the PDF onto the
 viewer. Use the desktop creator or command-line converter for loose DICOM files,
