@@ -122,7 +122,8 @@ class DicomMetadataInventoryTest {
             for(int i=0;i<originalAF.size();i++){COSDictionary dictionary=(COSDictionary)originalAF.getObject(i);if(!remove.contains(dictionary.getString(COSName.UF)))newAF.add(originalAF.get(i));}
             pdf.getDocumentCatalog().getCOSObject().setItem(COSName.getPDFName("AF"),newAF);publishManifest(pdf,files,manifest);pdf.save(older.toFile());
         }
-        assertEquals("PASS",PackageTools.verify(older,source.getParent(),null).metadataAccuracy().status());
+        var accuracy = PackageTools.verify(older, source.getParent(), null).metadataAccuracy();
+        assertEquals("PASS", accuracy.status(), () -> accuracy.details().toString());
     }
     private static byte[] data(PDComplexFileSpecification file)throws Exception{return file.getEmbeddedFileUnicode().toByteArray();}
     private static String sha(byte[] bytes)throws Exception{return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));}

@@ -21,6 +21,16 @@ import org.junit.jupiter.api.io.TempDir;
 class PackageToolsTest {
     @TempDir Path temporary;
 
+    @Test void legacyProfileAloneDoesNotSelectTheHistoricalRenderer() {
+        var manifest = new JsonObject();
+        manifest.addProperty("creator", "dicom-pdf 0.18.0");
+        assertTrue(PackageTools.usesPreviousDictionary(manifest));
+        for (String version : List.of("0.19.0", "0.83.0", "0.84.0")) {
+            manifest.addProperty("creator", "dicom-pdf " + version);
+            assertFalse(PackageTools.usesPreviousDictionary(manifest), version);
+        }
+    }
+
     @Test void historicalDictionaryRequiresAnOlderCreatorAndTheOriginalMapping() throws Exception {
         var manifest = new JsonObject();
         manifest.addProperty("creator", "dicom-pdf 0.83.0");

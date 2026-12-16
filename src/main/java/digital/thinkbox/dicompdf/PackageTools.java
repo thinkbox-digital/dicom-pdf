@@ -497,8 +497,12 @@ public final class PackageTools {
     // Use the historical label only for earlier creators and their exact field mapping.
     // The artifact hashes, source bytes, decoded pixels and all other fields still have to match.
     static boolean usesPreviousDictionary(JsonObject manifest) {
-        if (!string(manifest, "creator", "").matches("dicom-pdf 0\\.(?:[0-9]|[1-7][0-9]|8[0-3])\\.[0-9]+")) return false;
-        if (!manifest.has("metadataXmpVersion")) return true;
+        String creator = string(manifest, "creator", "");
+        // From 0.19 onward the Creator always writes the XMP marker. Converting a
+        // newer archive to the legacy profile leaves its actual renderer unchanged.
+        if (!manifest.has("metadataXmpVersion"))
+            return creator.matches("dicom-pdf 0\\.(?:[0-9]|1[0-8])\\.[0-9]+");
+        if (!creator.matches("dicom-pdf 0\\.(?:[0-9]|[1-7][0-9]|8[0-3])\\.[0-9]+")) return false;
         var hashes = manifest.getAsJsonObject("artifactSha256");
         return hashes != null && "4a5b16f7667ef07334a89c3530cee8d63c25159747e20f110b8bba18211a92cc"
                 .equals(string(hashes, "field-mapping.json", ""));

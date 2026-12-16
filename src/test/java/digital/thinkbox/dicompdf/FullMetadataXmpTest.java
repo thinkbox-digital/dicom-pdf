@@ -103,7 +103,8 @@ class FullMetadataXmpTest {
             }
             assertTrue(new String(metadata,StandardCharsets.UTF_8).contains("omitted-binary-data"));manifest(pdf,files,recorded,false);pdf.save(older.toFile());
         }
-        assertEquals("PASS",PackageTools.verify(older,source.getParent(),null).metadataAccuracy().status());
+        var accuracy = PackageTools.verify(older, source.getParent(), null).metadataAccuracy();
+        assertEquals("PASS", accuracy.status(), () -> accuracy.details().toString());
     }
     @Test void streamingXmpPreservesSupplementaryCharactersAndXmlDelimiters()throws Exception {
         String json=JSON.toJson(Map.of("value","x".repeat(8179)+"🌈 ]]> & < ü "+"𐐀".repeat(5000)));
