@@ -1,7 +1,7 @@
 # Independent local archive verification
 
 This verifier does not import the Java creator or reuse PDFBox/dcm4che. It uses
-pypdf 7.0.0, pydicom 3.0.2, jsonschema 4.26.0, defusedxml 0.7.1,
+pypdf 7.4.0, pydicom 3.0.2, jsonschema 4.26.0, defusedxml 0.7.1,
 rfc8785 0.1.4 and asn1crypto 1.5.1. The complete
 dependency set is pinned in scripts/archive-validator-requirements.txt. This is
 local development tooling, not a published or certified validator.

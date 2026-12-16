@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "attachment": "dicom-metadata.json",
   "description": "All readable non-pixel source metadata, replicated as exact dicom:metadataJson XMP text and as dicom-metadata.json. Each original has a source-bound image record, including explicitly partial/unreadable sources.",
-  "source": "dcm4che 5.33.1 DICOM Part 10 file-meta and dataset parsing",
+  "source": "dcm4che 5.35.2 DICOM Part 10 file-meta and dataset parsing",
   "images": {
     "attachment": "Original PDF attachment name; never used to overwrite duplicate identifiers",
     "sourcePath": "Original relative input path",

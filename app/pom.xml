@@ -11,15 +11,15 @@
   <version>0.83.0</version>
   <name>DICOM PDF pilot</name>
   <properties>
-    <dcm4che.version>5.33.1</dcm4che.version>
-    <opencv.version>4.9.0-dcm</opencv.version>
+    <dcm4che.version>5.35.2</dcm4che.version>
+    <opencv.version>5.1.0-dcm</opencv.version>
     <javafx.version>23.0.2</javafx.version>
     <exec.skip>false</exec.skip>
   </properties>
   <repositories>
     <repository>
       <id>weasis-codecs</id>
-      <url>https://raw.githubusercontent.com/nroduit/mvn-repo/a08885785964549f1147da917a7ca2ae6241e53e/</url>
+      <url>https://raw.githubusercontent.com/nroduit/mvn-repo/35632603ecd8dfb3f8e0911106326276f0a8bd04/</url>
       <releases><checksumPolicy>fail</checksumPolicy></releases>
       <snapshots><enabled>false</enabled></snapshots>
     </repository>
@@ -87,22 +87,22 @@
     <dependency>
       <groupId>com.twelvemonkeys.imageio</groupId>
       <artifactId>imageio-jpeg</artifactId>
-      <version>3.12.0</version>
+      <version>3.15.3</version>
     </dependency>
     <dependency>
       <groupId>org.weasis.core</groupId>
       <artifactId>weasis-core-img</artifactId>
-      <version>4.9.0.1</version>
+      <version>5.1.0.1</version>
     </dependency>
     <dependency>
       <groupId>org.slf4j</groupId>
       <artifactId>slf4j-api</artifactId>
-      <version>2.0.17</version>
+      <version>2.0.20</version>
     </dependency>
     <dependency>
       <groupId>org.slf4j</groupId>
       <artifactId>slf4j-simple</artifactId>
-      <version>2.0.17</version>
+      <version>2.0.20</version>
     </dependency>
     <dependency>
       <groupId>com.google.code.gson</groupId>
@@ -154,12 +154,12 @@
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-resources-plugin</artifactId>
-        <version>3.3.1</version>
+        <version>3.5.0</version>
       </plugin>
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-dependency-plugin</artifactId>
-        <version>3.9.0</version>
+        <version>3.11.0</version>
         <executions>
           <execution>
             <id>bundle-viewer-platforms</id>
@@ -279,7 +279,7 @@
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-surefire-plugin</artifactId>
-        <version>3.6.1</version>
+        <version>3.7.0</version>
         <configuration>
           <useModulePath>false</useModulePath>
           <argLine>-Djava.awt.headless=true</argLine>

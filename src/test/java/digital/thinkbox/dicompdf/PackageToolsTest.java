@@ -21,6 +21,26 @@ import org.junit.jupiter.api.io.TempDir;
 class PackageToolsTest {
     @TempDir Path temporary;
 
+    @Test void historicalDictionaryRequiresAnOlderCreatorAndTheOriginalMapping() throws Exception {
+        var manifest = new JsonObject();
+        manifest.addProperty("creator", "dicom-pdf 0.83.0");
+        manifest.addProperty("metadataXmpVersion", 1);
+        var hashes = new JsonObject();
+        manifest.add("artifactSha256", hashes);
+        byte[] mapping;
+        try (var input = getClass().getResourceAsStream("/field-mapping.json")) {
+            mapping = input.readAllBytes();
+        }
+        var sha = MessageDigest.getInstance("SHA-256");
+        hashes.addProperty("field-mapping.json", HexFormat.of().formatHex(sha.digest(mapping)));
+        assertFalse(PackageTools.usesPreviousDictionary(manifest));
+        var old = new String(mapping, StandardCharsets.UTF_8).replace("dcm4che 5.35.2", "dcm4che 5.33.1");
+        hashes.addProperty("field-mapping.json", HexFormat.of().formatHex(sha.digest(old.getBytes(StandardCharsets.UTF_8))));
+        assertTrue(PackageTools.usesPreviousDictionary(manifest));
+        manifest.addProperty("creator", "dicom-pdf 0.84.0");
+        assertFalse(PackageTools.usesPreviousDictionary(manifest));
+    }
+
     @Test void independentlyRecoversReferencesAndDuplicateIdentifiersWithoutLosingOriginals() throws Exception {
         Path sources = temporary.resolve("masters");
         SyntheticFixtures.writeReferences(sources);

@@ -373,7 +373,10 @@ public final class PackageTools {
         Manifest.Image[] sources=JSON.fromJson(pack.images,Manifest.Image[].class);
         var actual=DicomStructure.capture(Arrays.asList(sources),originals);
         var stored=JsonParser.parseString(new String(payload(pack.requireFile("dicom-structure.json")),StandardCharsets.UTF_8));
-        if(!JSON.toJsonTree(actual).equals(stored))problems.add("Additional DICOM structural inventory differs from freshly parsed original bytes");
+        var expected = JSON.toJsonTree(actual).getAsJsonObject();
+        if (usesPreviousDictionary(pack.manifest))
+            expected.addProperty("validator", previousLabel(actual.validator()));
+        if (!expected.equals(stored)) problems.add("Additional DICOM structural inventory differs from freshly parsed original bytes");
         var details=new ArrayList<String>();details.add("Native byte length and selected dcm4che module rules only; full IOD and compressed codestream validity are not established.");
         for(var source:actual.images()){
             details.add(source.attachment()+": "+source.status());
@@ -436,7 +439,7 @@ public final class PackageTools {
         }
         if (pack.files.containsKey("metadata-mapping.json")) {
             try (InputStream input = PackageTools.class.getResourceAsStream(full?"/metadata-mapping.json":"/legacy-metadata-v1/metadata-mapping.json")) {
-                if (input == null || !Arrays.equals(input.readAllBytes(), payload(pack.requireFile("metadata-mapping.json"))))
+                if (input == null || !Arrays.equals(mappingBytes(input, pack.manifest), payload(pack.requireFile("metadata-mapping.json"))))
                     problems.add("Full DICOM metadata mapping differs from the supported schema");
             }
         }else if(full)problems.add("Full XMP metadata requires metadata-mapping.json");
@@ -483,9 +486,33 @@ public final class PackageTools {
             if (!image.has("displayRejected") || image.get("displayRejected").getAsBoolean() == rendered) problems.add("Display rejection flag differs: " + name);
             if (rendered ? !image.has("sourceFrame") || image.get("sourceFrame").isJsonNull() || image.get("sourceFrame").getAsInt() != 1
                          : image.has("sourceFrame") && !image.get("sourceFrame").isJsonNull()) problems.add("Source frame mapping differs: " + name);
-            if (!JSON.toJsonTree(actual.displayAdjustments()).equals(image.get("displayAdjustments"))) problems.add("Display adjustments differ: " + name);
+            var display = JSON.toJsonTree(actual.displayAdjustments()).getAsJsonObject();
+            if (display.has("renderer") && usesPreviousDictionary(pack.manifest))
+                display.addProperty("renderer", previousLabel(display.get("renderer").getAsString()));
+            if (!display.equals(image.get("displayAdjustments"))) problems.add("Display adjustments differ: " + name);
             if (!rendered && !Objects.equals(actual.reason(), string(image, "reason", null))) problems.add("Display rejection reason differs: " + name);
         }
+    }
+
+    // Use the historical label only for earlier creators and their exact field mapping.
+    // The artifact hashes, source bytes, decoded pixels and all other fields still have to match.
+    static boolean usesPreviousDictionary(JsonObject manifest) {
+        if (!string(manifest, "creator", "").matches("dicom-pdf 0\\.(?:[0-9]|[1-7][0-9]|8[0-3])\\.[0-9]+")) return false;
+        if (!manifest.has("metadataXmpVersion")) return true;
+        var hashes = manifest.getAsJsonObject("artifactSha256");
+        return hashes != null && "4a5b16f7667ef07334a89c3530cee8d63c25159747e20f110b8bba18211a92cc"
+                .equals(string(hashes, "field-mapping.json", ""));
+    }
+
+    private static String previousLabel(String value) {
+        return value.replace("dcm4che 5.35.2", "dcm4che 5.33.1");
+    }
+
+    private static byte[] mappingBytes(InputStream input, JsonObject manifest) throws IOException {
+        byte[] expected = input.readAllBytes();
+        return usesPreviousDictionary(manifest)
+                ? previousLabel(new String(expected, StandardCharsets.UTF_8)).getBytes(StandardCharsets.UTF_8)
+                : expected;
     }
 
     private static boolean supportsExpandedReferenceFormats(String creator) {
@@ -542,7 +569,8 @@ public final class PackageTools {
             String directory=legacy?"/legacy-v2/":!full&&Set.of("dicom-xmp.rng","field-mapping.json").contains(resource)?"/legacy-metadata-v1/":"/";
             try (InputStream input = PackageTools.class.getResourceAsStream(c2pa&&Set.of("profile.json","dicom-xmp.rng","RECOVERY.txt").contains(resource)?"/c2pa-"+resource:directory + resource)) {
                 byte[] attached = payload(pack.requireFile(resource));
-                boolean matches = input != null && Arrays.equals(input.readAllBytes(), attached);
+                boolean matches = input != null && Arrays.equals(resource.equals("field-mapping.json")
+                        ? mappingBytes(input, pack.manifest) : input.readAllBytes(), attached);
                 // Application-specific example commands changed independently of the preservation profile.
                 // Only these exact historical bytes are an alternative; artifact SHA-256 checks still apply.
                 if (!matches && !legacy && resource.equals("RECOVERY.txt")) {

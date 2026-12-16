@@ -23,7 +23,7 @@ for (const [dir,pkg] of Object.entries(lock.packages)) {
   }
 }
 for (const name of ['Cornerstone-Codecs-MIT.txt','OpenJPEG-BSD-2-Clause.txt','CharLS-BSD-3-Clause.txt','libjpeg-turbo-LICENSE.md','libjpeg-turbo-README.ijg','Emscripten-LICENSE.txt','Codec-SOURCES.txt','EA-PDF-ICONS-NOTICE.txt','dcm4che-MPL-1.1.txt']) notices.push(`\n===== ${name} =====\n${fs.readFileSync(`../third_party_licenses/${name}`,'utf8')}\n`);
-notices.push('\n===== DICOM dictionary source (MPL-1.1) =====\nGenerated from unmodified dcm4che 5.33.1 Tag and ElementDictionary; initial developer Agfa Healthcare. Upstream corresponding source and build instructions: https://github.com/dcm4che/dcm4che/tree/5.33.1 and https://github.com/dcm4che/dcm4che/archive/refs/tags/5.33.1.tar.gz . Complete generated dictionary source follows, also supplied as dicom-dictionary.json in the extension.\n'+fs.readFileSync('dicom-dictionary.json','utf8')+'\n');
+notices.push('\n===== DICOM dictionary source (MPL-1.1) =====\nGenerated from unmodified dcm4che 5.35.2 Tag and ElementDictionary; initial developer Agfa Healthcare. Upstream corresponding source and build instructions: https://github.com/dcm4che/dcm4che/tree/5.35.2 and https://github.com/dcm4che/dcm4che/archive/refs/tags/5.35.2.tar.gz . Complete generated dictionary source follows, also supplied as dicom-dictionary.json in the extension.\n'+fs.readFileSync('dicom-dictionary.json','utf8')+'\n');
 for(const name of ['LICENSE_FOXIT','LICENSE_LIBERATION'])notices.push(`\n===== PDF.js standard fonts (${name}) =====\n${fs.readFileSync(`node_modules/pdfjs-dist/standard_fonts/${name}`,'utf8')}\n`);
 const noticeText = notices.join('');
 const target=path.resolve('../target');

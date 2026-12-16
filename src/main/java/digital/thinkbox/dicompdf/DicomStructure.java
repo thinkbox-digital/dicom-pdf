@@ -24,7 +24,7 @@ final class DicomStructure {
     static Inventory capture(List<Manifest.Image> images,Map<String,?> originals)throws Exception{
         var result=new ArrayList<Image>();
         for(var source:images)result.add(inspect(source.attachment(),source.sourcePath(),originals.get(source.attachment())));
-        return new Inventory(1,"2026d","1","dcm4che 5.33.1 Attributes.validate + DICOM native pixel structure checks",false,
+        return new Inventory(1,"2026d","1","dcm4che 5.35.2 Attributes.validate + DICOM native pixel structure checks",false,
             List.of("Full SOP-class IOD/module/conditional conformance and coded terminology","Compressed codestream validity and decoded pixel correctness",
                 "Clinical correctness, calibration, authenticity, de-identification and clinical completeness"),List.copyOf(result));
     }

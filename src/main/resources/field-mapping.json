@@ -335,7 +335,7 @@
     "flipVertical": "false; no reflection inferred",
     "overlayPolicy": "disabled; embedded overlays are not drawn on preview",
     "pixelAspectRatio": "1:1 unitless display; no calibrated measurement assertion",
-    "renderer": "dcm4che 5.33.1; PDFBox embeds presentation raster",
+    "renderer": "dcm4che 5.35.2; PDFBox embeds presentation raster",
     "color": "True for a color/palette reference, false for grayscale",
     "photometricInterpretation": "Actual effective source photometric interpretation",
     "sourceFrame": "One-based frame used for the PDF reference",

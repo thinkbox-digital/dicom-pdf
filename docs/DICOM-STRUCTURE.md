@@ -7,7 +7,7 @@ This extends the pilot without claiming comprehensive DICOM conformance.
 
 ## Current implementation
 
-No new Java dependency is required. dcm4che 5.33.1 parses datasets, classifies
+No new Java dependency is required. dcm4che 5.35.2 parses datasets, classifies
 transfer syntaxes and evaluates the selected rules through `Attributes.validate(IOD)`.
 The rules were reviewed against edition 2026d of the [DICOM Standard](https://dicom.nema.org/medical/dicom/current/output/chtml/).
 

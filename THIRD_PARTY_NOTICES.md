@@ -25,11 +25,11 @@ checkout is required at build or runtime.
 - COSE-JAVA's optional EdDSA-Java provider is excluded from the distribution.
   This application supports RSA-PSS and P-256 COSE signing, with Bouncy Castle;
   the vulnerable EdDSA-Java 0.3.0 implementation is not included.
-- EU DSS **6.5**, PDFBox backend and offline validation/policy/CMS providers:
+- EU DSS **6.5.1**, PDFBox backend and offline validation/policy/CMS providers:
   LGPL-2.1-or-later, copyright European Commission and contributors.
   Exact license: `third_party_licenses/EU-DSS-LGPL-2.1.txt`.
-  Source: <https://github.com/esig/dss/tree/6.5>. The runnable application
-  replaces the DSS 6.5 `PAdESUtils` revision scanner with a block-based
+  Source: <https://github.com/esig/dss/tree/6.5.1>. The runnable application
+  replaces the DSS 6.5.1 `PAdESUtils` revision scanner with a block-based
   implementation. Its modified LGPL source is under
   `META-INF/dicom-pdf/src/main/java/eu/europa/esig/dss/pades/PAdESUtils.java`.
   Upstream source JARs are bundled under `META-INF/dicom-pdf/eu-dss-sources/`.
@@ -56,26 +56,26 @@ checkout is required at build or runtime.
   Source: <https://github.com/erdtman/java-json-canonicalization>.
 - Gson **2.15.0**: Apache License 2.0.
   Source: <https://github.com/google/gson>.
-- dcm4che **5.33.1** core, dictionary and ImageIO components: distributed under
+- dcm4che **5.35.2** core, dictionary and ImageIO components: distributed under
   **Mozilla Public License 1.1**, one of upstream's MPL-1.1 / GPL-2.0-or-later /
   LGPL-2.1-or-later alternatives. These components are unmodified. Exact license:
   `third_party_licenses/dcm4che-MPL-1.1.txt`. Corresponding original source,
   copyright notices and build instructions are available at
-  <https://github.com/dcm4che/dcm4che/tree/5.33.1> and
-  <https://github.com/dcm4che/dcm4che/archive/refs/tags/5.33.1.tar.gz>.
+  <https://github.com/dcm4che/dcm4che/tree/5.35.2> and
+  <https://github.com/dcm4che/dcm4che/archive/refs/tags/5.35.2.tar.gz>.
   Initial developer: Agfa Healthcare; see individual source headers for
   additional contributors.
-- Weasis Core Img **4.9.0.1** and its matching OpenCV **4.9.0-dcm** binaries
+- Weasis Core Img **5.1.0.1** and its matching OpenCV **5.1.0-dcm** binaries
   provide the converter's JPEG Extended 12-bit, JPEG 2000 Part 1 and JPEG-LS
   decoders. The Java binding and native DICOM extensions are redistributed
   under Apache 2.0.
   The decoder libraries retain their OpenJPEG BSD-2-Clause and CharLS
-  BSD-3-Clause notices. See `third_party_licenses/OpenCV-4.9-LICENSE.txt`,
+  BSD-3-Clause notices. See `third_party_licenses/OpenCV-5.1-LICENSE.txt`,
   `OpenJPEG-BSD-2-Clause.txt`, `CharLS-BSD-3-Clause.txt`, and Weasis's
   [native library attributions](https://github.com/nroduit/Weasis/blob/master/3rd-party-licenses.md#native-library-based-on-opencv-for-dicom-image-processing-and-compression).
   Java source: <https://github.com/nroduit/weasis-core-img>.
-  Native binary distribution: <https://github.com/nroduit/mvn-repo/tree/a08885785964549f1147da917a7ca2ae6241e53e/org/weasis/thirdparty/org/opencv>.
-- SLF4J API and Simple **2.0.17**: MIT License. Exact notice:
+  Native binary distribution: <https://github.com/nroduit/mvn-repo/tree/35632603ecd8dfb3f8e0911106326276f0a8bd04/org/weasis/thirdparty/org/opencv>.
+- SLF4J API and Simple **2.0.20**: MIT License. Exact notice:
   `third_party_licenses/SLF4J-MIT.txt`.
 - Error Prone annotations **2.50.0** (Gson transitive dependency): Apache
   License 2.0; source <https://github.com/google/error-prone>.
@@ -92,7 +92,7 @@ runtime through `ICC_Profile.getInstance(ColorSpace.CS_sRGB)`.
 
 ## Independent local verification tooling
 
-The optional independent Python verifier uses pypdf 7.0.0 (BSD-3-Clause),
+The optional independent Python verifier uses pypdf 7.4.0 (BSD-3-Clause),
 pydicom 3.0.2 (MIT), jsonschema 4.26.0 (MIT) and defusedxml 0.7.1 (PSF license).
 Its complete dependency versions are pinned in
 `scripts/archive-validator-requirements.txt`. Dependencies are installed locally
@@ -109,10 +109,10 @@ the locally installed OpenSSL executable; OpenSSL is not redistributed.
 The pilot chooses Cornerstone3D Core and Tools **2.19.16** (MIT), instead of DWV Simplistic
 (GPL-3.0), to avoid introducing GPL-3.0 viewer distribution requirements.
 dicom-parser **1.8.21** is MIT; PDF.js **4.10.38** is Apache License 2.0.
-Incremental background SHA-256 uses **@noble/hashes 1.8.0** (MIT);
+Incremental background SHA-256 uses **@noble/hashes 1.8.2** (MIT);
 its exact upstream copyright and license accompany the extension.
-Local manifest-signature verification uses **PKI.js 3.4.0** and
-**ASN1.js 3.0.6** (BSD-3-Clause), with their transitive license texts included
+Local manifest-signature verification uses **PKI.js 3.4.3** and
+**ASN1.js 3.1.0** (BSD-3-Clause), with their transitive license texts included
 in the extension. Sources: <https://github.com/PeculiarVentures/PKI.js>
 and <https://github.com/PeculiarVentures/ASN1.js>.
 The Chrome extension includes the transitive components and their exact
@@ -122,7 +122,7 @@ under BSD-3-Clause and Liberation Sans under SIL Open Font License 1.1.
 Their exact licenses are retained in `third_party_licenses/PDFJS-Foxit-BSD.txt`
 and `PDFJS-Liberation-OFL.txt`, and in the generated extension notices.
 Font names and original font bytes are unchanged; fonts are not sold separately.
-The metadata exporter also includes a generated dcm4che 5.33.1 standard-tag
+The metadata exporter also includes a generated dcm4che 5.35.2 standard-tag
 dictionary under MPL-1.1. Its complete generated JSON source, upstream source
 availability notice and MPL text are included in the extension notices. The
 extension ships `dicom-dictionary.json` unchanged.
@@ -151,10 +151,10 @@ profile declarations, patched HTML renderer or release automation.
 
 ## Expanded image codecs (0.3.0)
 
-- TwelveMonkeys ImageIO JPEG and its common/image metadata dependencies **3.12.0**:
+- TwelveMonkeys ImageIO JPEG and its common/image metadata dependencies **3.15.3**:
   BSD-3-Clause, exact text in `third_party_licenses/TwelveMonkeys-BSD.txt`.
-  Source: https://github.com/haraldk/TwelveMonkeys/tree/twelvemonkeys-3.12.0.
-- dcm4che RLE **5.33.1** uses the same MPL-1.1 terms/source availability as the
+  Source: https://github.com/haraldk/TwelveMonkeys/tree/twelvemonkeys-3.15.3.
+- dcm4che RLE **5.35.2** uses the same MPL-1.1 terms/source availability as the
   other unmodified dcm4che modules above.
 - fflate **0.8.3** and jpeg-lossless-decoder-js **2.1.2**: MIT; full installed
   licenses are included in the generated viewer notice inventory.

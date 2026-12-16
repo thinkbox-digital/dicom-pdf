@@ -1,7 +1,7 @@
 # Local signing and verification
 
 The optional security extension signs the preserved export, using open-source
-PDFBox 3.0.8, dcm4che 5.33.1, Bouncy Castle 1.87, EU DSS 6.5 and Java JSON Canonicalization 1.1.
+PDFBox 3.0.8, dcm4che 5.35.2, Bouncy Castle 1.87, EU DSS 6.5.1 and Java JSON Canonicalization 1.1.
 EU DSS's PDFBox backend handles PAdES B-LTA augmentation and validation.
 Export authentication does not establish authenticated acquisition.
 No keys, passphrases or trust configuration are attached to the PDF.
@@ -409,7 +409,9 @@ JARs. The supported C2PA algorithms remain RSA-PSS and P-256. The upstream
 [EdDSA-Java issue](https://github.com/str4d/ed25519-java/issues/82) describes the
 signature-malleability defect tracked as CVE-2020-36843.
 
-The viewer pins fflate 0.8.3, the latest published release as of 2026-11-20.
+The viewer pins fflate 0.8.3. Version 0.8.4 writes inconsistent data-descriptor
+flags in the local and central ZIP headers for streamed exports. The ingestion
+test for duplicate member names exercises this case.
 [CVE-2026-122146](https://www.cve.org/CVERecord?id=CVE-2026-122146) describes
 uncontrolled memory allocation in `unzipSync`. The package-level Qodana finding
 remains open. The Chrome extension omits `unzipSync`. The ZIP ingestion module

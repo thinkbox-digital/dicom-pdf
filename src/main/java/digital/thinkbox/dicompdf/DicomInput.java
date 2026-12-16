@@ -147,7 +147,7 @@ final class DicomInput {
                 } else reader.setInput(deflated==null?input:deflated);
                 var param=(DicomImageReadParam)reader.getDefaultReadParam();
                 Map<String,String> display=display(effective,attrs,reader,renderFrame,sourceFrame,slope,intercept,stored,signed,
-                        !monochrome,legacyPadding,legacyGeometry,exact,jpegExtended12?"JPEG Extended / dcm4che 5.33.1":"dcm4che 5.33.1");
+                        !monochrome,legacyPadding,legacyGeometry,exact,jpegExtended12?"JPEG Extended / dcm4che 5.35.2":"dcm4che 5.35.2");
                 param.setAutoWindowing(false); param.setPreferWindow(true); param.setOverlayActivationMask(0);
                 if (monochrome && !exact) {
                     param.setWindowCenter(Float.parseFloat(display.get("windowCenter")));

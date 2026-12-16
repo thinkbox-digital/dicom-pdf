@@ -16,21 +16,24 @@
     "@cornerstonejs/core": "2.19.16",
     "@cornerstonejs/tools": "2.19.16",
     "@kitware/vtk.js": "32.9.0",
-    "@noble/hashes": "1.8.0",
-    "asn1js": "3.0.6",
+    "@noble/hashes": "1.8.2",
+    "asn1js": "3.1.0",
     "dicom-parser": "1.8.21",
     "fflate": "0.8.3",
     "jpeg-lossless-decoder-js": "2.1.2",
     "pdfjs-dist": "4.10.38",
-    "pkijs": "3.4.0",
-    "sax": "1.6.1"
+    "pkijs": "3.4.3",
+    "sax": "1.6.2"
   },
   "devDependencies": {
-    "esbuild": "0.25.12"
+    "esbuild": "0.28.2"
   },
   "overrides": {
-    "@babel/runtime": "7.26.10",
+    "@babel/runtime": "7.29.20",
     "fflate": "0.8.3",
-    "js-yaml": "3.15.2"
+    "js-yaml": "3.15.3",
+    "@kitware/vtk.js": {
+      "shelljs": "0.10.0"
+    }
   }
 }
